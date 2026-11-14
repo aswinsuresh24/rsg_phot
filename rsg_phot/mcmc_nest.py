@@ -456,8 +456,8 @@ if __name__ == '__main__':
     ap.add_argument('--grid', default=None, help='DustyGrid .npz (overrides --mix)')
     ap.add_argument('--phot', default='data/dolphot/sn2026sqf/sn2026sqf_photometry_new_ujy.txt', help='photometry table')
     ap.add_argument('--exclude', nargs='*', default=['F187N', 'F405N'], help='bands left out of the fit')
-    ap.add_argument('--dist', type=float, nargs=2, default=[19.0, 1.5], metavar=('D', 'ERR'), help='distance and error (Mpc)')
-    ap.add_argument('--ext', type=float, nargs=2, default=[3.1, 0.125], metavar=('RV', 'AV'),
+    ap.add_argument('--dist', type=float, nargs=2, default=[17.8, 0.6], metavar=('D', 'ERR'), help='distance and error (Mpc)')
+    ap.add_argument('--ext', type=float, nargs=2, default=[3.1, 0.0], metavar=('RV', 'AV'),
                     help='fixed extinction, MW + host (applied per band at the bandpass pivots)')
     ap.add_argument('--sys_frac', type=float, default=0.05, help='fractional model error added in quadrature')
     ap.add_argument('--nlive', type=int, default=500)

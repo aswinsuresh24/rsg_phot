@@ -1,6 +1,6 @@
 '''
 Blackbody fits to the observed SED of the SN 2026sqf progenitor candidate (obs.load_phot): sums of N = 1, 2, 3
-blackbodies, each a sphere of temperature T and radius R at D = 19 Mpc, reddened by A_V = 0.125 (Gordon+23, R_V 3.1).
+blackbodies, each a sphere of temperature T and radius R at D = 17.8 Mpc, reddened by A_V = 0.125 (Gordon+23, R_V 3.1).
 
 chi2: detections with sigma = err (+) 5% of the flux (as in the DUSTY fits); upper limits (3 sigma) one-sided,
 penalised only when the model exceeds them. Bands are evaluated at their pivot wavelengths (no filter
@@ -25,7 +25,7 @@ from obs import ROOT, load_phot
 plt.style.use(ROOT / 'jwstrsg.mplstyle')
 
 H, KB, C, SIGSB = 6.626e-27, 1.381e-16, 2.998e10, 5.6704e-5     # cgs
-AU, LSUN, D = 1.496e13, 3.828e33, 19.0 * 3.0857e24               # cm, erg/s, cm
+AU, LSUN, D = 1.496e13, 3.828e33, 17.8 * 3.0857e24               # cm, erg/s, cm
 AV, RV = 0.01, 3.1
 FLOOR, NSIG_UL = 0.05, 3
 LOG_T, LOG_R = (np.log10(30), np.log10(6000)), (-3, 5)           # fit ranges: T (K), R (au)

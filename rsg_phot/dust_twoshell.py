@@ -29,22 +29,6 @@ from rsg_phot.dust_mixes import MIXES, builder_kwargs
 
 # DUSTY aborts when eta_min/eta_max < 1e-12 anywhere in the shell; keep a margin
 ETA_FLOOR = 1e-11
-
-# Default grid: dust_mixes 'silicate' (MARCS + 85% Sil-Ow / 15% corundum, KMH a0 0.1 um) at the silicate single-shell
-# nest ML Teff (4561 K) and T_in (790 K), both fixed. Scoped with DUSTY scans on the fair photometry
-# (2026sqf_tmp/silicate_twoshell_check.py, silicate_twoshell_gap.py, silicate_windedge_gap.py; tau and L refit): best
-# chi2 5.5 at f_wind 0.45, shell inner edge y_shell ~5 (good fits along y_shell ~4.5-8, the wind edge y_shell/gap
-# trading against f_wind), tau 14-21; f_wind 0.3-0.6 within dchi2 3, 0.16 -> 35; gap 1-2.5 allowed with a short wind,
-# 4 always worse (>= 10.9); Y_shell 4-10 flat (2 -> 10) but it sets the dust mass (M per unit tau of an r^-2 segment
-# ∝ its inner x outer radius), so it stays free; T_in 740-830 K within dchi2 1.5.
-# Node spacing (2026sqf_tmp/twoshell_node_check.py, 1D hold-outs through f_wind 0.44, y_shell 4.8, gap 1.3, Y_shell 6.3):
-# Y_shell is smooth, 4 nodes over 2.5-16 interpolate to <= 0.006 mag (3 nodes <= 0.013, one point 0.024 for every set);
-# along tau (0.1 dex), f_wind, y_shell and gap the hold-out errors (0.03-0.1 mag, mostly F150W-F200W and F1000W-F1130W)
-# do not fall with more nodes: they are DUSTY noise. Accuracy 0.01 (TWOSHELL_ACCURACY, +20% runtime; no failures)
-# halves it along the geometry axes (twoshell_accuracy_check.py: y_shell noise max 0.21 -> 0.11 mag in the near-IR,
-# 0.055 -> 0.028 at 10-25 um; medians 0.005-0.02). gap 1.15 resolves the kink where the wind and shell edges meet.
-# Check the grid with a hold-out (validate_grid) before trusting the posterior. Cells whose wind would end inside
-# TWOSHELL_MIN_WIND R_in (y_shell / gap) are not run and stay missing (NaN), which bounds the posterior there.
 TWOSHELL_TEFF = 4561.
 TWOSHELL_MIN_WIND = 1.2
 TWOSHELL_ACCURACY = 0.01
