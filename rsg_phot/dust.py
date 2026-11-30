@@ -43,7 +43,8 @@ def create_parser():
     g = parser.add_argument_group('shell grid', 'rho ~ r^-s from R_in to Y R_in; defaults are the coarse axes in SHELL_GRID_AXES, '
                                   'with Teff from the --mix preset')
     g.add_argument('--mix', type=str, default='carbon', choices=list(MIXES),
-                   help='Photosphere + dust preset from dust_mixes.py (carbon: COMARCS + amC/SiC; silicate: MARCS + Sil-Ow/corundum)')
+                   help='Photosphere + dust preset from dust_mixes.py (carbon: COMARCS + amC/SiC; silicate: MARCS + Sil-Ow/corundum; '
+                        'amC: MARCS + pure amC, with its own T_in and Y axes)')
     g.add_argument('--out', type=str, default=None,
                    help='Grid file (default data/dusty_grid/shell_grid_<mix tag>_ism.npz); cells are sharded in <out>.shards/, '
                         'so rerunning resumes an interrupted build')
@@ -56,7 +57,7 @@ def create_parser():
                    help='Size distribution of the --mix type (KMH for both presets): power q, amin and amax (MRN) or the '
                         'exponential scale a0 (KMH), in um; default the --mix value')
     for k, name in [('temp', 'teff'), ('dust_temp', 'tin'), ('tau', 'tau'), ('s', 's'), ('Y', 'Y')]:
-        dflt = 'the --mix Teff nodes' if k == 'temp' else SHELL_GRID_AXES[k].tolist()
+        dflt = 'the --mix Teff nodes' if k == 'temp' else f'{SHELL_GRID_AXES[k].tolist()}, or the --mix shell_axes'
         g.add_argument(f'--{name}', type=float, nargs='+', default=None, help=f'{k} axis (default {dflt})')
     g.add_argument('--nproc', type=int, default=10, help='Parallel DUSTY processes')
     g.add_argument('--retry_failed', default=False, action='store_true', help='Rerun cells whose DUSTY run failed as a whole')
@@ -69,7 +70,7 @@ def create_parser():
                    help='DUSTY working directories (keep the path short: DUSTY has fixed-length file names)')
     return parser
 
-# single-shell grid axes (default for --mix carbon or silicate)
+# single-shell grid axes (default for every --mix; a preset's shell_axes in dust_mixes.py replace individual axes)
 SHELL_GRID_AXES = {'temp': np.arange(2600., 4400. + 1e-6, 200.),
                    'dust_temp': np.round(np.geomspace(150., 1500., 10)),
                    'tau': np.round(np.logspace(-1, 2, 21), 5),
@@ -1732,7 +1733,7 @@ if __name__ == '__main__':
                                    workdir=args.workdir, **builder_kwargs(args.mix, modeldir=args.modeldir, logz=args.logz,
                                                                           mass=args.mass, c_o=args.c_o, size_par=size))
         bandpasses = table_bandpasses(args.phot)
-        default_axes = dict(SHELL_GRID_AXES, temp=MIXES[args.mix]['temps'])
+        default_axes = dict(SHELL_GRID_AXES, temp=MIXES[args.mix]['temps'], **MIXES[args.mix].get('shell_axes', {}))
         axes = {k: default_axes[k] if v is None else v
                 for k, v in zip(dusty_likelihood.GRID_AXES, [args.teff, args.tin, args.tau, args.s, args.Y])}
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)

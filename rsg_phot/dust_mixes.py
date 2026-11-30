@@ -5,10 +5,12 @@ dust.py and dust_twoshell.py build a grid from one (--mix), and mcmc_nest.py fit
 Abundances are DUSTY's (by volume, normalised over the built-in and .nk grains together). .nk files are looked up as
 given, then in $DUSTY_PATH/Lib_nk, then in data/optool_lnk (dusty_likelihood.find_nk_file).
 
-Both presets share one grain-size distribution, the O-rich GRAMS one (Sargent+11, after Sargent+10): KMH
+All presets share one grain-size distribution, the O-rich GRAMS one (Sargent+11, after Sargent+10): KMH
 n(a) ~ a^-3.5 exp(-a/a0) with a_min 0.01 um, a0 0.1 um. It fits SN 2026sqf best of those tried for both mixes
 (MRN 0.005/0.01-0.25 and 0.01-0.1, KMH a0 0.25/0.5/1: 2026sqf_tmp/carbon_kmh_check.py, silicate_amin_check.py,
 silicate_kmh_check.py). Grids built before this (shell_amC_SiC20*.npz, twoshell_amC_SiC20.npz) are MRN 0.005-0.25.
+
+A preset may carry shell_axes, single-shell grid axes that replace dust.SHELL_GRID_AXES for that mix (dust.py main).
 '''
 import numpy as np
 
@@ -26,6 +28,16 @@ MIXES = {
     'silicate': dict(tag='SilOw_cor15_kmh', modeldir='data/marcs/m1.00_g0.00', logz=-0.5, mass=1.0, c_o=None,
                      comp={'Sil-Ow': 0.8729}, nk_comp={'cor-c-Koike1995.nk': 0.1271}, size_dist='kmh', size_par=KMH,
                      temps=np.array([2600., 2800., 3400., 3600., 3800., 4000., 4250., 4500., 4750., 5000.]), teff=4500.),
+    # Pure amorphous carbon (amC-zb2.nk, Zubko+96 ACAR; no SiC) on the MARCS photospheres of 'silicate'. MARCS reaches 5000 K, where
+    # COMARCS stops at 4400 K (the 'carbon' single-shell posterior piled up there); at the ~4000-4600 K fitted here C/O only changes
+    # the spectrum below ~0.5 um, which the dust reprocesses (2026sqf_tmp/carbon_co_scan.py). shell_axes extend the single-shell
+    # grid to the direct-DUSTY amC refit of the hybrid photometry (T_in 1310 K, s 0.5, Y ~6300, tau_V 10.8; 2026sqf_tmp/
+    # amc_single_shell_refit): T_in to 1800 K and Y to 3e4.
+    'amC': dict(tag='amC_kmh', modeldir='data/marcs/m1.00_g0.00', logz=-0.5, mass=1.0, c_o=None,
+                comp={}, nk_comp={'amC-zb2.nk': 1.0}, size_dist='kmh', size_par=KMH,
+                temps=np.array([2600., 2800., 3400., 3600., 3800., 4000., 4250., 4500., 4750., 5000.]), teff=4500.,
+                shell_axes={'dust_temp': np.round(np.geomspace(150., 1800., 11)),
+                            'Y': np.array([1.5, 3., 10., 30., 100., 300., 1000., 3000., 1e4, 3e4])}),
 }
 
 def builder_kwargs(name, **overrides):
