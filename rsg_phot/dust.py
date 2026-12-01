@@ -44,7 +44,7 @@ def create_parser():
                                   'with Teff from the --mix preset')
     g.add_argument('--mix', type=str, default='carbon', choices=list(MIXES),
                    help='Photosphere + dust preset from dust_mixes.py (carbon: COMARCS + amC/SiC; silicate: MARCS + Sil-Ow/corundum; '
-                        'amC: MARCS + pure amC, with its own T_in and Y axes)')
+                        'amC: MARCS + pure amC, with its own trimmed Teff, T_in, tau, s and Y axes)')
     g.add_argument('--out', type=str, default=None,
                    help='Grid file (default data/dusty_grid/shell_grid_<mix tag>_ism.npz); cells are sharded in <out>.shards/, '
                         'so rerunning resumes an interrupted build')
@@ -1217,6 +1217,12 @@ class dusty_likelihood(dusty_gen):
         outfile (see assemble_grid). retry_failed=True also reruns cells whose DUSTY
         run failed as a whole.
 
+        Shards are named by their (temp, dust_temp, s, Y) values, so a grid can be
+        extended: rerunning with extra values on any of those axes (the same taus,
+        bands and grain/photosphere setup) runs only the new cells, and the assembled
+        grid covers the new axes. Grids from before this (index-named shards) still
+        resume, but only with unchanged axes.
+
         bandpasses is a dict {filter name: synphot.SpectralElement}. The cost is set by
         the largest taus: DUSTY's run time per model grows roughly linearly with tau
         above tau ~ 10, and with s: the default 27-tau sequence takes ~1.5-2 min at
@@ -1245,26 +1251,35 @@ class dusty_likelihood(dusty_gen):
                   'dusty_path': self.dusty_basedir, 'npL': len(self.read_lambda_grid())}
         config = json.loads(json.dumps(config, default=float))
         config_file = shard_dir / 'config.json'
+        legacy = any(shard_dir.glob('cell_[0-9][0-9][0-9]_*.npz'))
         if config_file.exists():
             old = json.loads(config_file.read_text())
             if old != config:
-                raise ValueError(f'{shard_dir} holds shards of a different grid; '
-                                 'use another outfile or remove the directory')
+                # value-named shards: any change of the cell axes (temp, dust_temp, s, Y) is fine, the rest must match
+                cell_axes = ('temp', 'dust_temp', 's', 'Y')
+                strip = lambda c: {**c, 'axes': {k: v for k, v in c['axes'].items() if k not in cell_axes}}
+                if legacy or strip(old) != strip(config):
+                    raise ValueError(f'{shard_dir} holds shards of a different grid (or index-named shards, which cannot be '
+                                     'extended); use another outfile or remove the directory')
+                print(f'extending {shard_dir}: ' + ', '.join(f'{k} {len(old["axes"][k])} -> {len(config["axes"][k])} values'
+                                                             for k in cell_axes if old['axes'][k] != config['axes'][k]), flush=True)
+                config_file.write_text(json.dumps(config, indent=1))
         else:
             config_file.write_text(json.dumps(config, indent=1))
 
         cells = [(it, jt, js, iy)
                  for it in range(len(axes['temp'])) for jt in range(len(axes['dust_temp']))
                  for js in range(len(axes['s'])) for iy in range(len(axes['Y']))]
+        name = (lambda c: shard_name(c)) if legacy else (lambda c: shard_value_name(axes, c))
         def done(c):
-            fl_ = shard_dir / shard_name(c)
+            fl_ = shard_dir / name(c)
             return fl_.exists() and not (retry_failed and str(np.load(fl_)['msg']))
         todo = [c for c in cells if not done(c)]
         print(f'{len(cells)} cells ({len(cells)*len(axes["tau"])} models); {len(todo)} still to run')
 
         # bandpasses go to the workers as plain arrays: pickling a synphot Empirical1D
         # changes how it extrapolates (see _init_worker in rsg.py)
-        args = (self, bandpass_tables(bandpasses), axes, save_sed, str(shard_dir))
+        args = (self, bandpass_tables(bandpasses), axes, save_sed, str(shard_dir), legacy)
         t0 = time.time()
         if nproc > 1:
             import multiprocessing as mp
@@ -1312,7 +1327,13 @@ def bandpasses_from_tables(tables):
             for k, (wv, thru) in tables.items()}
 
 def shard_name(cell):
+    # index-named shard (grids built before value-named shards)
     return 'cell_{:03d}_{:03d}_{:03d}_{:03d}.npz'.format(*cell)
+
+def shard_value_name(axes, cell):
+    # value-named shard of cell (it, jt, js, iy): independent of the other axis values, so grids can be extended
+    it, jt, js, iy = cell
+    return 'cell_T{:.6g}_Td{:.6g}_s{:.6g}_Y{:.6g}.npz'.format(axes['temp'][it], axes['dust_temp'][jt], axes['s'][js], axes['Y'][iy])
 
 def report_progress(n, ntot, t0, msg):
     if msg or n == ntot or n % max(1, ntot // 100) == 0:
@@ -1323,9 +1344,9 @@ def report_progress(n, ntot, t0, msg):
 # state of a grid worker process, set once by _grid_worker_init
 _GRID_WORKER = {}
 
-def _grid_worker_init(builder, tables, axes, save_sed, shard_dir):
+def _grid_worker_init(builder, tables, axes, save_sed, shard_dir, legacy=False):
     _GRID_WORKER.update(builder=builder, axes=axes, save_sed=save_sed, shard_dir=Path(shard_dir),
-                        bandpasses=bandpasses_from_tables(tables))
+                        bandpasses=bandpasses_from_tables(tables), legacy=legacy)
 
 def _grid_worker(cell):
     w = _GRID_WORKER
@@ -1334,9 +1355,10 @@ def _grid_worker(cell):
     out = w['builder'].grid_cell(ax['temp'][it], ax['dust_temp'][jt], ax['s'][js], ax['Y'][iy],
                                  ax['tau'], w['bandpasses'], save_sed=w['save_sed'])
     # write atomically, so a killed run never leaves a truncated shard
-    tmp = w['shard_dir'] / ('tmp_' + shard_name(cell))
+    fname = shard_name(cell) if w['legacy'] else shard_value_name(ax, cell)
+    tmp = w['shard_dir'] / ('tmp_' + fname)
     np.savez(tmp, **out)
-    os.replace(tmp, w['shard_dir'] / shard_name(cell))
+    os.replace(tmp, w['shard_dir'] / fname)
     if out['msg']:
         return f'cell {cell} failed: {out["msg"].splitlines()[0][:150]}'
     nbad = int((~out['ok']).sum())
@@ -1369,7 +1391,9 @@ def assemble_grid(outfile):
         for jt in range(shape[1]):
             for js in range(shape[3]):
                 for iy in range(shape[4]):
-                    fl_ = shard_dir / shard_name((it, jt, js, iy))
+                    fl_ = shard_dir / shard_value_name(axes, (it, jt, js, iy))
+                    if not fl_.exists():
+                        fl_ = shard_dir / shard_name((it, jt, js, iy))         # index-named (older grids)
                     if not fl_.exists():
                         continue
                     idx = np.s_[it, jt, :, js, iy]
