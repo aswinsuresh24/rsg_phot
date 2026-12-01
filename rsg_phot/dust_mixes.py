@@ -10,7 +10,8 @@ n(a) ~ a^-3.5 exp(-a/a0) with a_min 0.01 um, a0 0.1 um. It fits SN 2026sqf best 
 (MRN 0.005/0.01-0.25 and 0.01-0.1, KMH a0 0.25/0.5/1: 2026sqf_tmp/carbon_kmh_check.py, silicate_amin_check.py,
 silicate_kmh_check.py). Grids built before this (shell_amC_SiC20*.npz, twoshell_amC_SiC20.npz) are MRN 0.005-0.25.
 
-A preset may carry shell_axes, single-shell grid axes that replace dust.SHELL_GRID_AXES for that mix (dust.py main).
+A preset may carry shell_axes, single-shell grid axes that replace dust.SHELL_GRID_AXES for that mix (dust.py main), and
+twoshell_axes / twoshell_teff, the wind + shell grid axes and fixed Teff that replace dust_twoshell's defaults (dust_twoshell.py main).
 '''
 import numpy as np
 
@@ -42,7 +43,18 @@ MIXES = {
                 shell_axes={'dust_temp': np.array([700., 800., 900., 1000., 1100., 1200., 1300., 1400., 1500., 1650.]),
                             'tau': np.round(np.geomspace(2., 40., 14), 4),
                             's': np.array([0.25, 0.4, 0.55, 0.7, 1.0, 1.3]),
-                            'Y': np.round(np.geomspace(100., 3e4, 11), 1)}),
+                            'Y': np.round(np.geomspace(100., 3e4, 11), 1)},
+                # wind + detached shell grid (dust_twoshell.py --mix amC), around the fair-table amC refit (T_in 824 K, tau_V 8.0,
+                # f_wind 0.125, y_shell 19.7, gap 1.29, Y_shell 6.07; 2026sqf_tmp/carbon_refit_fair). Y_shell reaches 1.5 for the
+                # SN-truncated shells (R_out <~ R_ev ~ 5,600 au: Y_shell ~2-4). As for silicate, Teff and T_in are fixed, from the
+                # amC single-shell nest: PLACEHOLDERS until that run (4561 K, the silicate value; 824 K, the refit).
+                twoshell_teff=4561.,
+                twoshell_axes={'dust_temp': np.array([824.]),
+                               'tau': np.round(np.geomspace(2.5, 20., 10), 3),
+                               'f_wind': np.round(np.geomspace(0.03, 0.5, 7), 3),
+                               'y_shell': np.round(np.geomspace(6., 40., 8), 2),
+                               'gap': np.round(np.r_[1., 1.15, np.geomspace(1.32, 4., 5)], 2),
+                               'Y_shell': np.round(np.geomspace(1.5, 10., 7), 2)}),
 }
 
 def builder_kwargs(name, **overrides):

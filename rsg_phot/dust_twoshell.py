@@ -79,10 +79,35 @@ class twoshell_likelihood(dusty_likelihood):
     '''
     GEOMETRY = ['f_wind', 'y_shell', 'gap', 'Y_shell']
     GRID_AXES = tuple(TWOSHELL_GRID_AXES)
+    DEFAULT_AXES = TWOSHELL_GRID_AXES          # build_grid defaults
+    DENSITY = 'windshell'                      # meta['density'], which load_grid dispatches on
+
+    @classmethod
+    def cell_axes(cls):
+        # the axes that index grid cells (one DUSTY run each); tau is the sequence inside a cell
+        return tuple(k for k in cls.GRID_AXES if k != 'tau')
+
+    def profile(self, p):
+        # (y, eta, y_out) density table at the geometry parameters in p
+        return windshell_density_profile(p['f_wind'], p['y_shell'], p['gap'], p['Y_shell'], *self.powers,
+                                         edge=self.edge, gap_rel=self.gap_rel)
+
+    def profile_header(self, p):
+        # comment line of the density table file
+        return (f'wind rho ~ y^-{self.powers[0]:g} to y = {p["y_shell"]/p["gap"]:.6g} (tau fraction {p["f_wind"]}), '
+                f'shell rho ~ y^-{self.powers[1]:g} from {p["y_shell"]} to {p["y_shell"]*p["Y_shell"]:.6g}')
+
+    def check_axes(self, axes):
+        if (axes['f_wind'] <= 0).any() or (axes['f_wind'] >= 1).any() or (axes['gap'] < 1).any() or (axes['Y_shell'] <= 1).any():
+            raise ValueError('need 0 < f_wind < 1, gap >= 1 and Y_shell > 1')
+
+    def valid_cell(self, vals):
+        # cells kept in build_grid: the wind must end beyond min_wind R_in
+        return vals['y_shell'] / vals['gap'] >= self.min_wind
 
     def __init__(self, powers=(2., 2.), edge=0.01, gap_rel=1e-2, fixed=None, accuracy=TWOSHELL_ACCURACY, **kwargs):
         super().__init__(density='powerlaw', shell_thickness=None, accuracy=accuracy, **kwargs)
-        self.density = 'windshell'
+        self.density = self.DENSITY
         self.powers = tuple(float(s) for s in powers)
         self.edge, self.gap_rel = edge, gap_rel
         self.param_names = self.PARAM_NAMES[:-1] + self.GEOMETRY
@@ -95,16 +120,13 @@ class twoshell_likelihood(dusty_likelihood):
 
     def setup_dusty_single(self, inp_file, p):
         # the density table goes next to the input file, in the DUSTY working directory
-        y, eta, _ = windshell_density_profile(p['f_wind'], p['y_shell'], p['gap'], p['Y_shell'], *self.powers,
-                                              edge=self.edge, gap_rel=self.gap_rel)
+        y, eta, _ = self.profile(p)
         p['eta_file'] = os.path.join(os.path.dirname(inp_file), 'model.eta')
         # FileMSG in dustyV2.f reads file names into a CHARACTER*230
         if len(p['eta_file']) >= 230:
             raise ValueError(f'Path to {p["eta_file"]} is too long for DUSTY (>= 230 characters)')
         with open(p['eta_file'], 'w') as f:
-            f.write(f'# wind rho ~ y^-{self.powers[0]:g} to y = {p["y_shell"]/p["gap"]:.6g} (tau fraction {p["f_wind"]}), '
-                    f'shell rho ~ y^-{self.powers[1]:g} from {p["y_shell"]} to {p["y_shell"]*p["Y_shell"]:.6g}\n'
-                    '#   y   eta (relative)\n#\n')
+            f.write(f'# {self.profile_header(p)}\n#   y   eta (relative)\n#\n')
             np.savetxt(f, np.c_[y, eta], fmt='%.8e')
         super().setup_dusty_single(inp_file, p)
 
@@ -124,11 +146,10 @@ class twoshell_likelihood(dusty_likelihood):
     def grid_meta(self):
         return self.config_meta()
 
-    def grid_cell(self, temp, dust_temp, f_wind, y_shell, gap, Y_shell, taus, bandpasses, save_sed=False):
-        # one DUSTY tau sequence at fixed (temp, dust_temp, geometry); see dusty_likelihood.grid_cell
-        p = {'logl': self.GRID_LOGL, 'temp': temp, 'dust_temp': dust_temp, 'f_wind': f_wind, 'y_shell': y_shell,
-             'gap': gap, 'Y_shell': Y_shell}
-        return self.sequence_cell(p, taus, bandpasses, save_sed)
+    def grid_cell(self, temp, taus, bandpasses, save_sed=False, **cell):
+        # one DUSTY tau sequence at fixed temp and cell values (dust_temp and the geometry, by name); see
+        # dusty_likelihood.grid_cell
+        return self.sequence_cell({'logl': self.GRID_LOGL, 'temp': temp, **cell}, taus, bandpasses, save_sed)
 
     def build_grid(self, outfile, bandpasses, temp=TWOSHELL_TEFF, axes=None, nproc=1, save_sed=False, assemble=True,
                    retry_failed=False, min_wind=TWOSHELL_MIN_WIND):
@@ -137,13 +158,15 @@ class twoshell_likelihood(dusty_likelihood):
         non-tau axes is one DUSTY run over all taus at L = 1e4 Lsun, written to its own shard in <outfile>.shards/
         (so an interrupted run resumes) and merged into outfile by assemble_grid. Axes missing from `axes` take
         the TWOSHELL_GRID_AXES values. Cells with y_shell / gap < min_wind (the wind's outer edge, in R_in) are
-        skipped and stay GRID_MISSING.
+        skipped and stay GRID_MISSING. Shards are named by their cell-axis values, so rerunning with extra values on
+        any axis but tau (same Teff, bands and setup) extends the grid and runs only the new cells; index-named
+        shards of older grids still resume, with unchanged axes only.
         '''
-        axes = {k: np.unique(np.asarray((axes or {}).get(k, TWOSHELL_GRID_AXES[k]), dtype=float)) for k in self.GRID_AXES}
+        axes = {k: np.unique(np.asarray((axes or {}).get(k, self.DEFAULT_AXES[k]), dtype=float)) for k in self.GRID_AXES}
         if len(axes['tau']) < 2:
             raise ValueError('A DUSTY tau sequence needs at least two optical depths')
-        if (axes['f_wind'] <= 0).any() or (axes['f_wind'] >= 1).any() or (axes['gap'] < 1).any() or (axes['Y_shell'] <= 1).any():
-            raise ValueError('need 0 < f_wind < 1, gap >= 1 and Y_shell > 1')
+        self.check_axes(axes)
+        self.min_wind = min_wind
         if min_wind <= 1:
             raise ValueError('min_wind must exceed 1 (the wind must reach beyond R_in)')
         lo, hi = self.rsg_temp.value.min(), self.rsg_temp.value.max()
@@ -154,27 +177,37 @@ class twoshell_likelihood(dusty_likelihood):
         shard_dir.mkdir(parents=True, exist_ok=True)
         config = {'axes': {k: v.tolist() for k, v in axes.items()}, 'temp': float(temp),
                   'bands': list(bandpasses), 'save_sed': save_sed, 'dist_mpc': self.dist.to(u.Mpc).value,
-                  'logl': self.GRID_LOGL, 'min_wind': float(min_wind), 'meta': self.grid_meta(),
+                  'logl': self.GRID_LOGL, 'min_wind': float(min_wind), 'meta': self.grid_meta(), 'grid_axes': list(self.GRID_AXES),
                   'dusty_path': self.dusty_basedir, 'npL': len(self.read_lambda_grid())}
         config = json.loads(json.dumps(config, default=float))
         config_file = shard_dir / 'config.json'
+        ca = self.cell_axes()
+        legacy = any(shard_dir.glob('cell_[0-9][0-9][0-9]_*.npz'))
         if config_file.exists():
-            if json.loads(config_file.read_text()) != config:
-                raise ValueError(f'{shard_dir} holds shards of a different grid; use another outfile or remove the directory')
+            old = json.loads(config_file.read_text())
+            if old != config:
+                # value-named shards (shard_value_name): the cell axes may change (extend the grid), the rest must match
+                strip = lambda c: {**c, 'axes': {k: v for k, v in c['axes'].items() if k not in ca}}
+                if legacy or strip(old) != strip(config):
+                    raise ValueError(f'{shard_dir} holds shards of a different grid (or index-named shards, which cannot be '
+                                     'extended); use another outfile or remove the directory')
+                print(f'extending {shard_dir}: ' + ', '.join(f'{k} {len(old["axes"][k])} -> {len(config["axes"][k])} values'
+                                                             for k in ca if old['axes'][k] != config['axes'][k]), flush=True)
+                config_file.write_text(json.dumps(config, indent=1))
         else:
             config_file.write_text(json.dumps(config, indent=1))
 
-        iys, ig = CELL_AXES.index('y_shell'), CELL_AXES.index('gap')
-        cells = [tuple(c) for c in np.ndindex(*[len(axes[k]) for k in CELL_AXES])
-                 if axes['y_shell'][c[iys]]/axes['gap'][c[ig]] >= min_wind]
+        cells = [tuple(c) for c in np.ndindex(*[len(axes[k]) for k in ca])
+                 if self.valid_cell({k: axes[k][i] for k, i in zip(ca, c)})]
+        name = (lambda c: shard_name(c)) if legacy else (lambda c: shard_value_name(axes, ca, c))
         def done(c):
-            fl_ = shard_dir / shard_name(c)
+            fl_ = shard_dir / name(c)
             return fl_.exists() and not (retry_failed and str(np.load(fl_)['msg']))
         todo = [c for c in cells if not done(c)]
-        print(f'{len(cells)} cells ({len(cells)*len(axes["tau"])} models; wind edges >= {min_wind:g} R_in); {len(todo)} still to run')
+        print(f'{len(cells)} cells ({len(cells)*len(axes["tau"])} models); {len(todo)} still to run')
 
         # bandpasses go to the workers as plain arrays (see dusty_likelihood.build_grid)
-        args = (self, bandpass_tables(bandpasses), axes, float(temp), save_sed, str(shard_dir))
+        args = (self, bandpass_tables(bandpasses), axes, float(temp), save_sed, str(shard_dir), legacy)
         t0 = time.time()
         if nproc > 1:
             import multiprocessing as mp
@@ -189,27 +222,34 @@ class twoshell_likelihood(dusty_likelihood):
         if assemble:
             return assemble_grid(outfile)
 
-# the axes that index cells (one DUSTY run each); tau is the sequence inside a cell
+# the axes that index cells of the wind + shell grid (twoshell_likelihood.cell_axes)
 CELL_AXES = tuple(k for k in TWOSHELL_GRID_AXES if k != 'tau')
 
 def shard_name(cell):
+    # index-named shard (grids built before value-named shards)
     return 'cell_' + '_'.join(f'{i:03d}' for i in cell) + '.npz'
+
+def shard_value_name(axes, cell_axes, cell):
+    # value-named shard of cell (indices along cell_axes): independent of the other axis values, so grids can be extended
+    return 'cell_' + '_'.join(f'{k}{axes[k][i]:.6g}' for k, i in zip(cell_axes, cell)) + '.npz'
 
 # state of a grid worker process, set once by _grid_worker_init
 _GRID_WORKER = {}
 
-def _grid_worker_init(builder, tables, axes, temp, save_sed, shard_dir):
+def _grid_worker_init(builder, tables, axes, temp, save_sed, shard_dir, legacy=False):
     _GRID_WORKER.update(builder=builder, axes=axes, temp=temp, save_sed=save_sed, shard_dir=Path(shard_dir),
-                        bandpasses=bandpasses_from_tables(tables))
+                        bandpasses=bandpasses_from_tables(tables), legacy=legacy)
 
 def _grid_worker(cell):
     w = _GRID_WORKER
-    vals = {k: w['axes'][k][i] for k, i in zip(CELL_AXES, cell)}
+    ca = w['builder'].cell_axes()
+    vals = {k: w['axes'][k][i] for k, i in zip(ca, cell)}
     out = w['builder'].grid_cell(w['temp'], taus=w['axes']['tau'], bandpasses=w['bandpasses'], save_sed=w['save_sed'], **vals)
     # write atomically, so a killed run never leaves a truncated shard
-    tmp = w['shard_dir'] / ('tmp_' + shard_name(cell))
+    fname = shard_name(cell) if w['legacy'] else shard_value_name(w['axes'], ca, cell)
+    tmp = w['shard_dir'] / ('tmp_' + fname)
     np.savez(tmp, **out)
-    os.replace(tmp, w['shard_dir'] / shard_name(cell))
+    os.replace(tmp, w['shard_dir'] / fname)
     if out['msg']:
         return f'cell {cell} failed: {out["msg"].splitlines()[0][:150]}'
     nbad = int((~out['ok']).sum())
@@ -225,15 +265,19 @@ def assemble_grid(outfile):
     shard_dir = Path(str(outfile) + '.shards')
     config = json.loads((shard_dir / 'config.json').read_text())
     axes = {k: np.asarray(v) for k, v in config['axes'].items()}
-    shape = tuple(len(axes[k]) for k in TwoShellGrid.AXES)
-    itau = TwoShellGrid.AXES.index('tau')
+    grid_axes = tuple(config.get('grid_axes', TwoShellGrid.AXES))
+    cell_axes = tuple(k for k in grid_axes if k != 'tau')
+    shape = tuple(len(axes[k]) for k in grid_axes)
+    itau = grid_axes.index('tau')
     phot = np.full(shape + (len(config['bands']),), np.nan)
     arrs = {k: np.full(shape, np.nan) for k in ['r1', 'err', 'td_y']}
     warn = np.zeros(shape, bool)
     status = np.full(shape, GRID_MISSING, dtype=np.int8)
     runtime, seds = 0.0, None
-    for cell in np.ndindex(*[len(axes[k]) for k in CELL_AXES]):
-        fl_ = shard_dir / shard_name(cell)
+    for cell in np.ndindex(*[len(axes[k]) for k in cell_axes]):
+        fl_ = shard_dir / shard_value_name(axes, cell_axes, cell)
+        if not fl_.exists():
+            fl_ = shard_dir / shard_name(cell)                              # index-named (older grids)
         if not fl_.exists():
             continue
         idx = tuple(cell[:itau]) + (slice(None),) + tuple(cell[itau:])
@@ -254,7 +298,7 @@ def assemble_grid(outfile):
     meta.update({'units': {'phot': 'uJy at dist_mpc for L = 1e4 Lsun', 'r1': 'cm for L = 1e4 Lsun', 'err': 'percent', 'td_y': 'K'},
                  'n_ok': int((status == GRID_OK).sum()), 'n_failed': int((status == GRID_FAILED).sum()),
                  'n_missing': int((status == GRID_MISSING).sum()), 'cpu_hours': runtime / 3600})
-    out = dict(phot=phot, warn=warn, status=status, meta=json.dumps(meta), **arrs, **{k: axes[k] for k in TwoShellGrid.AXES})
+    out = dict(phot=phot, warn=warn, status=status, meta=json.dumps(meta), **arrs, **{k: axes[k] for k in grid_axes})
     if seds is not None:
         out.update(sed=seds, sed_lambda=sed_lambda)
     np.savez(outfile, **out)
@@ -307,9 +351,14 @@ class TwoShellGrid(DustyGrid):
         return self.r1(*params) * np.sqrt(10**(logl - self.meta['logl']))
 
 def load_grid(gridfile, **kwargs):
-    # DustyGrid or TwoShellGrid, by the density law in the grid metadata
-    meta = json.loads(str(np.load(gridfile)['meta']))
-    return (TwoShellGrid if meta['meta'].get('density') == 'windshell' else DustyGrid)(gridfile, **kwargs)
+    # DustyGrid, TwoShellGrid or a dust_flexmdot grid, by the density law in the grid metadata
+    density = json.loads(str(np.load(gridfile)['meta']))['meta'].get('density')
+    if density == 'windshell':
+        return TwoShellGrid(gridfile, **kwargs)
+    if str(density).startswith('flexmdot'):
+        from rsg_phot.dust_flexmdot import FLEX_GRIDS
+        return FLEX_GRIDS[density](gridfile, **kwargs)
+    return DustyGrid(gridfile, **kwargs)
 
 def validate_grid(builder, grid, bandpasses, points, nproc=1):
     '''
@@ -353,15 +402,16 @@ def create_parser():
     parser = argparse.ArgumentParser(description='Build the wind + detached shell DUSTY grid (twoshell_likelihood.build_grid) '
                                      'for SN 2026sqf. Paths are relative to the repo root.')
     parser.add_argument('--mix', type=str, default='silicate', choices=list(MIXES),
-                        help='Photosphere + dust preset from dust_mixes.py (carbon: COMARCS + amC/SiC; silicate: MARCS + Sil-Ow/corundum)')
+                        help='Photosphere + dust preset from dust_mixes.py (carbon: COMARCS + amC/SiC; silicate: MARCS + Sil-Ow/corundum; '
+                             'amC: MARCS + pure amC, with its own twoshell axes and Teff)')
     parser.add_argument('--out', type=str, default=None,
                         help='Grid file (default data/dusty_grid/twoshell_grid_<mix tag>_ism.npz); cells are sharded in '
                              '<out>.shards/, so rerunning resumes an interrupted build')
     parser.add_argument('--phot', type=str, default='data/dolphot/sn2026sqf/sn2026sqf_photometry_new_ujy.txt',
                         help='Photometry table whose filter and instrument columns set the grid bands')
     parser.add_argument('--dist', type=float, default=19.0, help='Distance (Mpc)')
-    parser.add_argument('--teff', type=float, default=None, help=f'Photospheric Teff (K), fixed for the grid (default {TWOSHELL_TEFF:g} '
-                        'for silicate, the silicate single-shell ML; otherwise the --mix value)')
+    parser.add_argument('--teff', type=float, default=None, help=f'Photospheric Teff (K), fixed for the grid (default the --mix '
+                        f'twoshell_teff; else {TWOSHELL_TEFF:g} for silicate, the silicate single-shell ML, or the --mix teff)')
     parser.add_argument('--logz', type=float, default=None, help='Photosphere log metallicity (default the --mix value)')
     parser.add_argument('--c_o', type=float, default=None, help='COMARCS C/O (default the --mix value)')
     parser.add_argument('--mass', type=float, default=None, help='COMARCS mass (Msun; default the --mix value)')
@@ -374,7 +424,8 @@ def create_parser():
                         help='Density powers of the wind and the shell (rho ~ r^-s)')
     for k, name in [('dust_temp', 'tin'), ('tau', 'tau'), ('f_wind', 'f_wind'), ('y_shell', 'y_shell'), ('gap', 'gap'),
                     ('Y_shell', 'Y_shell')]:
-        parser.add_argument(f'--{name}', type=float, nargs='+', default=None, help=f'{k} axis (default {TWOSHELL_GRID_AXES[k].tolist()})')
+        parser.add_argument(f'--{name}', type=float, nargs='+', default=None,
+                            help=f'{k} axis (default the --mix twoshell_axes, else {TWOSHELL_GRID_AXES[k].tolist()})')
     parser.add_argument('--accuracy', type=float, default=TWOSHELL_ACCURACY,
                         help='DUSTY flux-conservation accuracy (0.05 doubles the numerical noise along the geometry axes)')
     parser.add_argument('--min_wind', type=float, default=TWOSHELL_MIN_WIND,
@@ -393,7 +444,9 @@ def create_parser():
 if __name__ == '__main__':
     args = create_parser().parse_args()
     args.out = args.out or f'data/dusty_grid/twoshell_grid_{MIXES[args.mix]["tag"]}_ism.npz'
-    args.teff = (TWOSHELL_TEFF if args.mix == 'silicate' else MIXES[args.mix]['teff']) if args.teff is None else args.teff
+    preset = MIXES[args.mix]
+    if args.teff is None:
+        args.teff = preset.get('twoshell_teff', TWOSHELL_TEFF if args.mix == 'silicate' else preset['teff'])
     if args.merge:
         merge_grids(args.merge, args.out, axis=args.merge_axis, grid_axes=TwoShellGrid.AXES)
     else:
@@ -402,7 +455,8 @@ if __name__ == '__main__':
         builder = twoshell_likelihood(dist=args.dist*u.Mpc, powers=args.powers, outdir=args.outdir, workdir=args.workdir, accuracy=args.accuracy,
                                       **builder_kwargs(args.mix, modeldir=args.modeldir, logz=args.logz, mass=args.mass,
                                                        c_o=args.c_o, size_par=size))
-        axes = {k: TWOSHELL_GRID_AXES[k] if v is None else np.asarray(v)
+        default_axes = dict(TWOSHELL_GRID_AXES, **preset.get('twoshell_axes', {}))
+        axes = {k: default_axes[k] if v is None else np.asarray(v)
                 for k, v in zip(twoshell_likelihood.GRID_AXES, [args.tin, args.tau, args.f_wind, args.y_shell, args.gap, args.Y_shell])}
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         print(f'mix {args.mix}: {builder.grid_meta()}', flush=True)

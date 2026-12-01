@@ -49,6 +49,8 @@ V_WIND = 50.                 # km/s: constant mass-loss lines here, lookback tim
 AU, MSUN, YR = 1.495979e13, 1.98847e33, 3.15576e7
 # silicate mix (dust_mixes 'silicate'): n,k file: (volume fraction, bulk density g cm^-3, directory)
 NK = {'OssOdef.nk': (0.8729, 3.3, '/Users/aswin/dustyV2/Lib_nk'), 'cor-c-Koike1995.nk': (0.1271, 4.0, f'{ROOT}/data/optool_lnk')}
+# carbon mix (dust_mixes 'carbon'): 80% amC (Zubko ACAR) + 20% SiC (Pegourie; DUSTY's built-in SiC-Pg) by volume
+NK_CARBON = {'amC-zb2.nk': (0.8, 1.8, '/Users/aswin/dustyV2/Lib_nk'), 'SiC-peg.nk': (0.2, 3.2, '/Users/aswin/dustyV2/Lib_nk')}
 
 
 def fit(grid, phot, rerun=False):
@@ -100,14 +102,14 @@ def ml_sed(n):
     return model_sed(n, n.results.samples[np.argmax(n.results.logl)])
 
 
-def kappa_v(q=3.5, amin=0.01, a0=0.1, lam=0.55, na=200):
-    # V-band extinction opacity (cm^2 per g of dust) of the KMH (q, a0) silicate mix, Mie theory
+def kappa_v(q=3.5, amin=0.01, a0=0.1, lam=0.55, na=200, nk=None):
+    # V-band extinction opacity (cm^2 per g of dust) of the KMH (q, a0) mix nk (default NK, silicate), Mie theory
     from radmc3dPy.miescat import bhmie
     a = np.geomspace(amin, 20 * a0, na)
     w = a**-q * np.exp(-a / a0) * np.gradient(a)
     w /= w.sum()
     sig = mass = 0.
-    for name, (x, rho, d) in NK.items():
+    for name, (x, rho, d) in (NK if nk is None else nk).items():
         t = np.loadtxt(f'{d}/{name}', skiprows=7)
         m = np.interp(lam, t[:, 0], t[:, 1]) + 1j * np.interp(lam, t[:, 0], t[:, 2])
         qext = np.array([bhmie(np.array(2 * np.pi * ai / lam), m, np.array([0., 180.]))[2] for ai in a])
