@@ -8,11 +8,11 @@ Posteriors are cached in sn2026sqf/data (<index>_<tag>_nest.pkl, the index names
 reused unless --rerun. The plot shows each grid's maximum-likelihood SED (full DUSTY SED, interpolated on the grid like
 the band fluxes and scaled from the grid distance to D) and residuals.
 
-Structure figure (single_shell_structure.png), silicate, at the maximum likelihood (thick) and N_DRAW posterior draws
-(thin): dust temperature from DUSTY radial profiles (one DUSTY run per sample, cached in sn2026sqf/data) and dust
+Structure figure (single_shell_structure.png), carbon and silicate (colours as in the fit plot), at the maximum
+likelihood (thick) and N_DRAW posterior draws (thin): dust temperature from DUSTY radial profiles (one DUSTY run per sample, cached in sn2026sqf/data) and dust
 density rho_d = tau_V eta(y) / (kappa_V R_in), eta ~ y^-s normalised to int eta dy = 1, R_in = r1 sqrt(L / 1e4 Lsun),
 with the density of steady winds of constant dust mass-loss rate at V_WIND (grey dashed). kappa_V: Mie extinction of
-the KMH silicate mix at 0.55 um per gram of dust. The radial runs and kappa_V are shared with two_shell_fit.py.
+the KMH mix (silicate or amC) at 0.55 um per gram of dust. The radial runs and kappa_V are shared with two_shell_fit.py.
 
 python single_shell_fit.py [--rerun]   (synphot env)  -> printed fits, plots/single_shell_fit.png, single_shell_structure.png
 '''
@@ -118,11 +118,11 @@ def kappa_v(q=3.5, amin=0.01, a0=0.1, lam=0.55, na=200, nk=None):
     return sig / mass
 
 
-def run_radial(cls, p, **kw):
-    # one DUSTY model (builder class cls, silicate mix, keywords kw) at parameters p (without logl) with the radial
-    # table (model.rtb): r1 (cm, L = 1e4 Lsun), y and T_d
+def run_radial(cls, p, mix='silicate', **kw):
+    # one DUSTY model (builder class cls, dust_mixes preset mix, keywords kw) at parameters p (without logl) with the
+    # radial table (model.rtb): r1 (cm, L = 1e4 Lsun), y and T_d
     from rsg_phot.dust_mixes import builder_kwargs
-    mix = builder_kwargs('silicate')
+    mix = builder_kwargs(mix)
     mix['modeldir'] = str(ROOT / mix['modeldir'])          # the preset path is relative to the repo root
     B = cls(dist=D_MPC * u.Mpc, outdir=f'{ROOT}/data/dusty_grid', workdir=f'{ROOT}/data/dusty_grid/work_tss/{os.getpid()}',
             **mix, **kw)
@@ -159,12 +159,24 @@ def radial(task):
                       density='powerlaw', shell_thickness=None, accuracy=0.05)
 
 
-def structure(n, thetas, rerun=False):
-    # radius (cm), dust density (g cm^-3) and T_d (K) of the single shell at each sample in thetas
+def radial_amC(task):
+    # pure-amC single shell: radial with the dust_mixes 'amC' preset
+    from rsg_phot.dust import dusty_likelihood
+    teff, tin, tau, s, Y = task
+    return run_radial(dusty_likelihood, {'temp': teff, 'dust_temp': tin, 'tau': tau, 'density_power': s, 'shell_thickness': Y},
+                      mix='amC', density='powerlaw', shell_thickness=None, accuracy=0.05)
+
+
+def structure(n, thetas, rerun=False, dust='silicate'):
+    # radius (cm), dust density (g cm^-3) and T_d (K) of the single shell (dust 'silicate' or 'carbon') at each sample in thetas
     col = {k: i for i, k in enumerate(n.model_fit_params)}
     tasks = [tuple(float(th[col[k]]) for k in ('temperature', 'dust_temp', 'tau_V', 's', 'Y')) for th in thetas]
-    prof = cached_radial(CACHE / 'single_shell_radial.pkl', radial, tasks, rerun)
-    kap, out = kappa_v(), []
+    if dust == 'carbon':
+        prof = cached_radial(CACHE / 'single_shell_radial_amC.pkl', radial_amC, tasks, rerun)
+        kap, out = kappa_v(nk=NK_CARBON), []
+    else:
+        prof = cached_radial(CACHE / 'single_shell_radial.pkl', radial, tasks, rerun)
+        kap, out = kappa_v(), []
     for (r1, yd, td), th in zip(prof, thetas):
         ri = r1 * np.sqrt(10**(th[col['luminosity']] - 4))
         y = np.geomspace(1, th[col['Y']], 400)
@@ -174,14 +186,16 @@ def structure(n, thetas, rerun=False):
     return out
 
 
-def plot_structure(prof, fname, labelfontsize=15, tickfontsize=14, legendfontsize=12):
-    # T_d(r) (left) and rho_d(r) (right), maximum likelihood thick and draws thin; grey dashed: steady winds at V_WIND
+def plot_structure(profs, fname, labelfontsize=15, tickfontsize=14, legendfontsize=12):
+    # T_d(r) (left) and rho_d(r) (right) for each dust in profs {label: (profiles, colour)}, profiles[0] the maximum
+    # likelihood (thick), the rest posterior draws (thin); grey dashed: steady winds at V_WIND
     from matplotlib.ticker import NullFormatter, ScalarFormatter
     fig, (aT, aR) = plt.subplots(1, 2, figsize=(11, 4.5), gridspec_kw={'wspace': 0.3})
-    for j, o in enumerate(prof):
-        kw = dict(color='C0', lw=2, zorder=5) if j == 0 else dict(color='C1', lw=0.5, alpha=0.25, zorder=2)
-        aT.plot(o['r'], o['td'], **kw)
-        aR.plot(o['r'], o['rho'], **kw)
+    for prof, c in profs.values():
+        for j, o in enumerate(prof):
+            kw = dict(color=c, lw=2, zorder=5) if j == 0 else dict(color=c, lw=0.5, alpha=0.2, zorder=2)
+            aT.plot(o['r'], o['td'], **kw)
+            aR.plot(o['r'], o['rho'], **kw)
     for a, yl in ((aT, r'$T_d$ (K)'), (aR, r'$\rho_d$ (g cm$^{-3}$)')):
         a.set(xscale='log', yscale='log')
         a.set_xlabel('r (cm)', fontsize=labelfontsize)
@@ -189,7 +203,7 @@ def plot_structure(prof, fname, labelfontsize=15, tickfontsize=14, legendfontsiz
     aT.set_yticks([10, 20, 50, 100, 200, 500, 1000])
     aT.yaxis.set_major_formatter(ScalarFormatter())
     aT.yaxis.set_minor_formatter(NullFormatter())
-    aR.set_ylim(prof[0]['rho'].min() / 10, None)
+    aR.set_ylim(min(p[0]['rho'].min() for p, _ in profs.values()) / 10, None)
     # rho_d = Mdot_d / (4 pi r^2 v) for Mdot_d = 10^k Msun/yr, every second decade, labelled near the top
     (x0, x1), (y0, y1) = aR.get_xlim(), aR.get_ylim()
     r, v = np.geomspace(x0, x1, 50), V_WIND * 1e5
@@ -202,8 +216,8 @@ def plot_structure(prof, fname, labelfontsize=15, tickfontsize=14, legendfontsiz
             aR.text(rl * 1.15, yl, f'$10^{{{k}}}$', color='grey', fontsize=10, va='center', zorder=6,
                     bbox=dict(fc='white', ec='none', alpha=0.7, pad=0.5))
     aR.set(xlim=(x0, x1), ylim=(y0, y1))
-    aT.legend(handles=[plt.Line2D([], [], color='C0', lw=2, label='maximum likelihood'),
-                       plt.Line2D([], [], color='C1', lw=1.5, alpha=0.7, label='posterior draws')], fontsize=legendfontsize)
+    aT.legend(handles=[plt.Line2D([], [], color=c, lw=2, label=lb) for lb, (_, c) in profs.items()] +
+                      [plt.Line2D([], [], color='grey', lw=0.8, alpha=0.6, label='posterior draws')], fontsize=legendfontsize)
     aR.legend(handles=[plt.Line2D([], [], color='grey', ls='--', lw=0.8, alpha=0.6,
                                   label=rf'$\dot{{M}}_d$ ($M_\odot$ yr$^{{-1}}$), $v_w$ = {V_WIND:g} km s$^{{-1}}$')],
               fontsize=legendfontsize, loc='lower left')
@@ -256,12 +270,14 @@ def main():
         a.tick_params(axis='both', which='both', labelsize=tickfontsize)
     fig.savefig(HERE / 'single_shell_fit.png', bbox_inches='tight', dpi=400)
 
-    # --- structure of the silicate single shell: maximum likelihood + N_DRAW posterior draws
-    n = ns['silicate']
-    smp = n.results.samples_equal(rstate=np.random.default_rng(0))
-    idx = np.random.default_rng(1).choice(len(smp), N_DRAW, replace=False)
-    prof = structure(n, [n.results.samples[np.argmax(n.results.logl)]] + list(smp[idx]), rerun)
-    plot_structure(prof, HERE / 'single_shell_structure.png', labelfontsize, tickfontsize, legendfontsize)
+    # --- structure of both single shells: maximum likelihood + N_DRAW posterior draws, colours as in the fit plot
+    profs = {}
+    for name, (grid, label, c) in GRIDS.items():
+        n = ns[name]
+        smp = n.results.samples_equal(rstate=np.random.default_rng(0))
+        idx = np.random.default_rng(1).choice(len(smp), N_DRAW, replace=False)
+        profs[label] = (structure(n, [n.results.samples[np.argmax(n.results.logl)]] + list(smp[idx]), rerun, name), c)
+    plot_structure(profs, HERE / 'single_shell_structure.png', labelfontsize, tickfontsize, legendfontsize)
 
 
 if __name__ == '__main__':
