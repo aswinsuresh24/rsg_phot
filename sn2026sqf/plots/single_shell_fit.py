@@ -1,6 +1,6 @@
 '''
 DUSTY single-shell fits to the SN 2026sqf progenitor SED (obs.load_phot, NIRCam + MIRI; HST plotted, not fitted):
-carbon (80% amC + 20% SiC, COMARCS) and silicate (Sil-Ow + 15% corundum, MARCS) grids, nested sampling with
+carbon (pure amC, KMH, MARCS; dust_mixes 'amC') and silicate (Sil-Ow + 15% corundum, MARCS) grids, nested sampling with
 rsg_phot.mcmc_nest.nest. Photometry corrected for MW extinction by obs.py; host E(B-V) = 0.02 (R_V 3.1) applied by nest.
 D = 17.8 +- 0.6 Mpc, 5% model error, log prior on T_in, nlive 500, seed 1.
 
@@ -37,7 +37,7 @@ from rsg_phot.mcmc_nest import nest, chi2_radmc
 
 plt.style.use(ROOT / 'jwstrsg.mplstyle')
 
-GRIDS = {'carbon': ('shell_amC_SiC20', r'amC + $20\%\,$SiC', 'C2'),
+GRIDS = {'carbon': ('shell_amC', 'amC', 'C2'),
          'silicate': ('shell_SilOw_cor15', r'Sil-Ow + $15\%\,$Al$_2$O$_3$', 'C0')}
 GRID_DIR = ROOT / 'data/dusty_grids/2026sqf'
 CACHE = HERE.parent / 'data'
@@ -49,8 +49,8 @@ V_WIND = 50.                 # km/s: constant mass-loss lines here, lookback tim
 AU, MSUN, YR = 1.495979e13, 1.98847e33, 3.15576e7
 # silicate mix (dust_mixes 'silicate'): n,k file: (volume fraction, bulk density g cm^-3, directory)
 NK = {'OssOdef.nk': (0.8729, 3.3, '/Users/aswin/dustyV2/Lib_nk'), 'cor-c-Koike1995.nk': (0.1271, 4.0, f'{ROOT}/data/optool_lnk')}
-# carbon mix (dust_mixes 'carbon'): 80% amC (Zubko ACAR) + 20% SiC (Pegourie; DUSTY's built-in SiC-Pg) by volume
-NK_CARBON = {'amC-zb2.nk': (0.8, 1.8, '/Users/aswin/dustyV2/Lib_nk'), 'SiC-peg.nk': (0.2, 3.2, '/Users/aswin/dustyV2/Lib_nk')}
+# carbon mix (dust_mixes 'amC'): pure amorphous carbon (Zubko ACAR)
+NK_CARBON = {'amC-zb2.nk': (1.0, 1.8, '/Users/aswin/dustyV2/Lib_nk')}
 
 
 def fit(grid, phot, rerun=False):
