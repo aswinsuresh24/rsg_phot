@@ -46,6 +46,7 @@ D_MPC, D_ERR = 17.8, 0.6
 FLOOR = 0.05
 N_DRAW = 100                 # posterior samples drawn for the structure figures
 V_WIND = 50.                 # km/s: constant mass-loss lines here, lookback time in two_shell_fit.py
+R_MAX = 1e19                 # cm: outer radius shown in the density panel of the structure figure
 AU, MSUN, YR = 1.495979e13, 1.98847e33, 3.15576e7
 # silicate mix (dust_mixes 'silicate'): n,k file: (volume fraction, bulk density g cm^-3, directory)
 NK = {'OssOdef.nk': (0.8729, 3.3, '/Users/aswin/dustyV2/Lib_nk'), 'cor-c-Koike1995.nk': (0.1271, 4.0, f'{ROOT}/data/optool_lnk')}
@@ -204,17 +205,25 @@ def plot_structure(profs, fname, labelfontsize=15, tickfontsize=14, legendfontsi
     aT.yaxis.set_major_formatter(ScalarFormatter())
     aT.yaxis.set_minor_formatter(NullFormatter())
     aR.set_ylim(min(p[0]['rho'].min() for p, _ in profs.values()) / 10, None)
-    # rho_d = Mdot_d / (4 pi r^2 v) for Mdot_d = 10^k Msun/yr, every second decade, labelled near the top
+    aR.set_xlim(None, R_MAX)
+    # rho_d = Mdot_d / (4 pi r^2 v) for Mdot_d = 10^k Msun/yr, every second decade, each labelled where it enters the
+    # panel: below the top edge, or (lines entering through the left edge) just inside the left edge
     (x0, x1), (y0, y1) = aR.get_xlim(), aR.get_ylim()
     r, v = np.geomspace(x0, x1, 50), V_WIND * 1e5
+    lab = dict(color='grey', fontsize=10, va='center', zorder=6, bbox=dict(fc='white', ec='none', alpha=0.7, pad=0.5))
     for k in range(-14, 2, 2):
         mdot = 10.**k * MSUN / YR
         aR.plot(r, mdot / (4 * np.pi * r**2 * v), color='grey', ls='--', lw=0.8, alpha=0.4, zorder=1)
         yl = y1 / 2.5
         rl = np.sqrt(mdot / (4 * np.pi * v * yl))
-        if x0 * 1.5 < rl < x1 / 3:
-            aR.text(rl * 1.15, yl, f'$10^{{{k}}}$', color='grey', fontsize=10, va='center', zorder=6,
-                    bbox=dict(fc='white', ec='none', alpha=0.7, pad=0.5))
+        if rl > x0 * 1.5:
+            if rl < x1 / 3:
+                aR.text(rl * 1.15, yl, f'$10^{{{k}}}$', **lab)
+        else:
+            xl = x0 * 3
+            yk = mdot / (4 * np.pi * xl**2 * v)
+            if y0 * 4 < yk < y1 / 2.5:
+                aR.text(xl, yk, f'$10^{{{k}}}$', ha='center', **lab)
     aR.set(xlim=(x0, x1), ylim=(y0, y1))
     aT.legend(handles=[plt.Line2D([], [], color=c, lw=2, label=lb) for lb, (_, c) in profs.items()] +
                       [plt.Line2D([], [], color='grey', lw=0.8, alpha=0.6, label='posterior draws')], fontsize=legendfontsize)
