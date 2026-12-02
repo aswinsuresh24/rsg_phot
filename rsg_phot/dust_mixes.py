@@ -46,13 +46,17 @@ MIXES = {
                             'Y': np.round(np.geomspace(100., 3e4, 11), 1)},
                 # wind + detached shell grid (dust_twoshell.py --mix amC), around the fair-table amC refit (T_in 824 K, tau_V 8.0,
                 # f_wind 0.125, y_shell 19.7, gap 1.29, Y_shell 6.07; 2026sqf_tmp/carbon_refit_fair). Y_shell reaches 1.5 for the
-                # SN-truncated shells (R_out <~ R_ev ~ 5,600 au: Y_shell ~2-4). As for silicate, Teff and T_in are fixed, from the
-                # amC single-shell nest: PLACEHOLDERS until that run (4561 K, the silicate value; 824 K, the refit).
-                twoshell_teff=4561.,
-                twoshell_axes={'dust_temp': np.array([824.]),
+                # SN-truncated shells (R_out <~ R_ev ~ 5,600 au: Y_shell ~2-4). Teff fixed at the amC single-shell nest posterior
+                # median (4666 K fair table, 4677 K sn2026sqf/plots/single_shell_fit.py). T_in is free on 4 nodes bracketing the
+                # wind + shell refits (763 K dolphot, 824 K fair); the single shell's ~1300 K does not carry over (T_in 1400 wind + shell:
+                # chi2 >= 21.8 vs 6.3, 2026sqf_tmp/tin1400_test). R_in ~ 80 au (824/T_in)^2.66 (DUSTY r1, this geometry) puts the
+                # refit shells (inner edge 1,580-1,735 au, outer 4,100 au cut to 13,500 au) at y_shell 13-14 (700 K) to 48-53 (1150 K),
+                # y_shell*Y_shell <~ 410: y_shell runs to 70 at the old spacing (ratio ~1.31). 13,720 cells x 10 taus.
+                twoshell_teff=4670.,
+                twoshell_axes={'dust_temp': np.array([700., 850., 1000., 1150.]),
                                'tau': np.round(np.geomspace(2.5, 20., 10), 3),
                                'f_wind': np.round(np.geomspace(0.03, 0.5, 7), 3),
-                               'y_shell': np.round(np.geomspace(6., 40., 8), 2),
+                               'y_shell': np.round(np.geomspace(6., 70., 10), 2),
                                'gap': np.round(np.r_[1., 1.15, np.geomspace(1.32, 4., 5)], 2),
                                'Y_shell': np.round(np.geomspace(1.5, 10., 7), 2)}),
 }
