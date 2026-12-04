@@ -1,6 +1,6 @@
 '''
 Dust mass of the SN 2026sqf progenitor CSM from the cached posteriors of the silicate and amC single-shell fits
-(single_shell_fit.py) and the silicate wind + shell fit (two_shell_fit.py). For each equal-weight posterior sample, with
+(single_shell_fit.py) and wind + shell fits (two_shell_fit.py setup; amC grid twoshell_amC). For each equal-weight posterior sample, with
 eta(y) the DUSTY density profile in y = r / R_in normalised to int eta dy = 1 and tau_V the radial optical depth,
 
     M_d = 4 pi R_in^2 (tau_V / kappa_V) int eta y^2 dy
@@ -19,10 +19,12 @@ from single_shell_fit import HERE, NK_CARBON, fit, load_phot
 from two_shell_fit import GEO, MSUN, kappa_v
 from rsg_phot.dust_twoshell import windshell_density_profile
 
-# grid: (label, colour, n,k mix for kappa_V; None = silicate). Colours as in the fit plots (amC C2, silicate C0)
-FITS = {'twoshell_SilOw_cor15': ('Silicate wind + shell', 'C0', None),
-        'shell_SilOw_cor15': ('Silicate single shell', 'C3', None),
-        'shell_amC': ('amC single shell', 'C2', NK_CARBON)}
+# grid: (label, colour, line style, n,k mix for kappa_V; None = silicate). Colour = dust as in the fit plots (silicate C0,
+# amC C2), line style = geometry (wind + shell solid, single shell dashed)
+FITS = {'twoshell_SilOw_cor15': ('Silicate wind + shell', 'C0', '-', None),
+        'shell_SilOw_cor15': ('Silicate single shell', 'C0', '--', None),
+        'twoshell_amC': ('amC wind + shell', 'C2', '-', NK_CARBON),
+        'shell_amC': ('amC single shell', 'C2', '--', NK_CARBON)}
 
 
 def y2_mean(p, nu=500):
@@ -49,7 +51,7 @@ def dust_mass(n, kappa):
 def main():
     phot = load_phot(instruments=['NIRCam', 'MIRI'], name='')
     logm = {}
-    for grid, (label, c, nk) in FITS.items():
+    for grid, (label, c, ls, nk) in FITS.items():
         kappa = kappa_v(nk=nk)
         logm[grid] = np.log10(dust_mass(fit(grid, phot), kappa))
         lo, med, hi = np.percentile(logm[grid], [16, 50, 84])
@@ -62,14 +64,17 @@ def main():
     fig, ax = plt.subplots(figsize=(6, 4))
     every = list(logm.values())
     bins = np.linspace(min(map(np.min, every)), max(map(np.max, every)), 60)
-    for grid, (label, c, nk) in FITS.items():
-        ax.hist(logm[grid], bins=bins, density=True, histtype='step', color=c, lw=1.5, label=label)
+    for grid, (label, c, ls, nk) in FITS.items():
+        h, _ = np.histogram(logm[grid], bins=bins, density=True)    # step line (patch outlines drop the dash style)
+        ax.step(bins, np.r_[0, h], where='pre', color=c, ls=ls, lw=1.5)
     ax.set_xlabel(r'$M_d$ ($M_\odot$)', fontsize=labelfontsize)
     ax.xaxis.set_major_locator(MultipleLocator(1))         # the x data are log10 M_d: decades, labelled 10^x
     ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f'$10^{{{x:.0f}}}$'))
     ax.xaxis.set_minor_locator(FixedLocator(np.log10(np.outer(10.**np.arange(-8, 5), np.arange(2, 10)).ravel())))
     ax.set_ylabel('Posterior density', fontsize=labelfontsize)
-    ax.legend(fontsize=legendfontsize, loc='upper right', labelspacing=0.3, framealpha=0.9)
+    ax.set_ylim(0, None)
+    ax.legend(handles=[plt.Line2D([], [], color=c, ls=ls, lw=1.5, label=label) for label, c, ls, _ in FITS.values()],
+              fontsize=legendfontsize, loc='upper right', labelspacing=0.3, framealpha=0.9)
     ax.tick_params(axis='both', which='both', labelsize=tickfontsize)
     fig.savefig(HERE / 'dust_mass.png', bbox_inches='tight', dpi=400)
 
