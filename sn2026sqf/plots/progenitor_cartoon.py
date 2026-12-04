@@ -29,7 +29,7 @@ R_EV = 8.42e16 / U
 R_WIND = R_IN * Y_SHELL / GAP / U                          # wind: R_in .. y_shell / gap
 R_SH0, R_SH1 = R_IN * Y_SHELL / U, R_IN * Y_SHELL * YY_SHELL / U
 TH_TORUS = (6, 8)                                          # half-openings (deg) of the two torus shades (qualitative)
-R_TORUS = 2.0                                              # drawn past the frame: only its beginning is shown
+R_TORUS = 2.5                                              # drawn past the frame: only its beginning is shown
 INC = 20                                                   # example sightline (deg from the pole)
 
 
@@ -55,9 +55,9 @@ def main():
     ax.text(R_EV * np.cos(np.radians(135)) - 0.04, R_EV * np.sin(np.radians(135)) + 0.03, r'$R_{\rm ev}$',
             ha='right', fontsize=fs + 1, zorder=8)
     ax.text(0, -R_EV - 0.06, 'wind + shell', ha='center', va='top', fontsize=fs, zorder=8)
-    ax.text(1.2, 0.2, 'torus', ha='center', va='bottom', fontsize=fs, zorder=8)
+    ax.text(1.5, 0.25, 'torus', ha='center', va='bottom', fontsize=fs, zorder=8)
     ax.set_aspect('equal')
-    ax.set(xlim=(-1.5, 1.5), ylim=(-1.2, 1.25))
+    ax.set(xlim=(-2, 2), ylim=(-1.2, 1.25))
     ax.set_xlabel(r'$x$ ($10^{17}$ cm)', fontsize=labelfontsize)
     ax.set_ylabel(r'$z$ ($10^{17}$ cm)', fontsize=labelfontsize)
     ax.tick_params(axis='both', which='both', labelsize=tickfontsize)
