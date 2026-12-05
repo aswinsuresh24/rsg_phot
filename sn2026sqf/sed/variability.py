@@ -17,9 +17,11 @@ In coast and outer the 2026 T_in is the one that puts the dust at the evolved R_
 inverted on the grid). Priors as the fits (grid ranges; log in T_in, tau_V, Y; 2026 Teff and log L as 2024). Nested
 sampling (dynesty, nlive 500, seed 1), cached in sn2026sqf/data and reused unless --rerun or the settings change.
 
---carbon fits the carbon single-shell grid (amC + 20% SiC, COMARCS) instead; caches are named by grid.
+--carbon fits the carbon single-shell grid (amC + 20% SiC, COMARCS) instead, --amC the pure amC single-shell grid of the paper
+(shell_amC, single_shell_fit.py); caches are named by grid.
 
-python variability.py [--carbon] [--sig SIG_VAR] [--rerun] [--noplot]   (synphot env)  -> printed posteriors, plots/variability[_carbon].png
+python variability.py [--carbon | --amC] [--sig SIG_VAR] [--rerun] [--noplot]   (synphot env)  -> printed posteriors,
+plots/variability[_carbon | _amC].png
 '''
 import pickle
 import sys
@@ -35,7 +37,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'plots'))
 from single_shell_fit import CACHE, FLOOR, chi2_radmc, fit, load_phot, model_sed
 
-GRIDS = {'silicate': 'shell_SilOw_cor15', 'carbon': 'shell_amC_SiC20'}
+GRIDS = {'silicate': 'shell_SilOw_cor15', 'carbon': 'shell_amC_SiC20', 'amC': 'shell_amC'}
 V_COAST = 50.                 # km/s
 SIG_VAR = 0.3                 # separate: ln-flux tolerance (~0.3 mag) of each epoch's model on the other epoch's bands
 VERSIONS = {'coast': ('Coasting shell', 'C0'), 'outer': ('Coasting outer edge', 'C2'), 'separate': ('Separate epochs', 'C3'),
@@ -142,7 +144,7 @@ def pct(x):
 def main():
     rerun = '--rerun' in sys.argv
     phot = load_phot(instruments=['NIRCam', 'MIRI'], name='')
-    mix = 'carbon' if '--carbon' in sys.argv else 'silicate'
+    mix = 'amC' if '--amC' in sys.argv else 'carbon' if '--carbon' in sys.argv else 'silicate'
     sig = float(sys.argv[sys.argv.index('--sig') + 1]) if '--sig' in sys.argv else SIG_VAR
     n = fit(GRIDS[mix], phot)                  # static single-shell fit: the nest object for the grid and the photometry
     assert n.model_fit_params == PARS
@@ -200,7 +202,7 @@ def main():
     for a in (ax, bx):
         a.legend(fontsize=legendfontsize, loc='upper left', labelspacing=0.3, framealpha=0.9)
         a.tick_params(axis='both', which='both', labelsize=tickfontsize)
-    fig.savefig(HERE.parent / 'plots' / f"variability{'_carbon' if mix == 'carbon' else ''}.png", bbox_inches='tight', dpi=400)
+    fig.savefig(HERE.parent / 'plots' / f"variability{'' if mix == 'silicate' else '_' + mix}.png", bbox_inches='tight', dpi=400)
 
 
 if __name__ == '__main__':
