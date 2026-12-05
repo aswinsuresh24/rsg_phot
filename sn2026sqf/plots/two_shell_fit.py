@@ -1,18 +1,20 @@
 '''
-DUSTY wind + detached shell fit to the SN 2026sqf progenitor SED with the silicate grid (Sil-Ow + 15% corundum,
-MARCS; dust_twoshell.py: r^-2 wind of optical-depth fraction f_wind out to y_shell / gap, then a shell from y_shell to
-y_shell Y_shell, in units of R_in; T_in fixed at 790 K), compared with the silicate single shell.
+DUSTY wind + detached shell fits to the SN 2026sqf progenitor SED with the silicate (Sil-Ow + 15% corundum, MARCS) and
+amC (pure amC, MARCS; grid twoshell_amC) grids (dust_twoshell.py: r^-2 wind of optical-depth fraction f_wind out to
+y_shell / gap, then a shell from y_shell to y_shell Y_shell, in units of R_in; silicate T_in fixed at 790 K).
 
-Fit settings, caching and plotting as single_shell_fit.py (fit and the SED functions are imported from it), so the
-single-shell posterior is the same cached file. The plot shows N_DRAW random posterior samples of the wind + shell fit
-with its maximum-likelihood SED, and the single-shell maximum-likelihood SED for comparison.
+Fit settings, caching and plotting as single_shell_fit.py (fit and the SED functions are imported from it). The plot
+(two_shell_fit.png) shows each fit's maximum-likelihood SED and the 16-84th percentile band of N_BAND posterior SEDs at
+each wavelength, with residuals of the maximum likelihood.
 
-Structure figure (two_shell_structure.png), at the maximum likelihood (thick) and the same N_DRAW posterior draws (thin):
-dust temperature from DUSTY radial profiles (one DUSTY run per sample with the radial table, cached in sn2026sqf/data),
-dust density rho_d = tau_V eta(y) / (kappa_V R_in) with eta the tabulated wind + gap + shell profile DUSTY reads
-(dust_twoshell.windshell_density_profile, normalised to int eta dy = 1) and R_in = r1 sqrt(L / 1e4 Lsun), the dust
-mass-loss history 4 pi r^2 rho_d v at lookback r / v for a constant V_WIND, and a slice through the maximum-likelihood
-density. kappa_V: Mie extinction of the KMH silicate mix at 0.55 um per gram of dust.
+Structure figure (two_shell_structure.png): dust density of the silicate (left) and amC (right) fits, N_STRUCT
+equal-weight posterior draws shaded by their chi^2 (darker = lower; one chi^2 scale for both panels) and the maximum
+likelihood (thick), with the density of steady winds of constant dust mass-loss rate at V_WIND (grey dashed) and the
+lookback time r / V_WIND on the top axis.
+rho_d = tau_V eta(y) / (kappa_V R_in), eta the tabulated wind + gap + shell profile DUSTY reads
+(dust_twoshell.windshell_density_profile, normalised to int eta dy = 1), R_in interpolated on the fit's grid and scaled
+as sqrt(L) (as dust_mass.py). kappa_V: single_shell_fit.kappa_v, the Mie extinction of the fit's KMH mix (silicate or
+pure amC) at 0.55 um per gram of dust.
 
 python two_shell_fit.py [--rerun]   (synphot env)  -> printed fits, plots/two_shell_fit.png, plots/two_shell_structure.png
 '''
@@ -20,120 +22,81 @@ import sys
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import LogNorm
+from matplotlib import patheffects
+from matplotlib.colors import LinearSegmentedColormap, Normalize, to_rgb
+from matplotlib.patches import Patch
 
-from single_shell_fit import (CACHE, FLOOR, HERE, MSUN, N_DRAW, V_WIND, YR, cached_radial, chi2_radmc, fit,
-                              kappa_v, load_phot, ml_sed, model_sed, run_radial)
+from single_shell_fit import (FLOOR, HERE, MSUN, NK_CARBON, V_WIND, YR, chi2_radmc, fit, kappa_v, load_phot, mdot_lines,
+                              ml_sed, model_sed)
+from rsg_phot.dust_twoshell import windshell_density_profile
 
-# name: (grid, label, colour, line style)
-GRIDS = {'two shell': ('twoshell_SilOw_cor15', 'Silicate wind + shell', 'C0', '-'),
-         'single shell': ('shell_SilOw_cor15', 'Silicate single shell', 'C3', '--')}
+# name: (grid, label, colour, n,k mix for kappa_V (None = silicate), structure legend placement clear of the draws)
+GRIDS = {'silicate': ('twoshell_SilOw_cor15', r'Sil-Ow + $15\%\,$Al$_2$O$_3$', '#20A4F3', None, dict(loc='lower right')),
+         'carbon': ('twoshell_amC', 'amC', '#FF5A5F', NK_CARBON, dict(loc='upper right', bbox_to_anchor=(1, 0.88)))}
 GEO = ('f_wind', 'y_shell', 'gap', 'Y_shell')
+N_BAND = 500                 # posterior SEDs behind the 16-84th percentile band of the fit plot
+BAND_ALPHA = 0.25            # opacity of that band
+N_STRUCT = 100               # posterior draws per structure panel
+DRAW_ALPHA = 0.3             # opacity of the structure posterior draws
+LABEL_POS = {'silicate': (0.97, 'right'), 'carbon': (0.03, 'left')}   # composition label: x (axes) and alignment, near the top
+CHI2_HI = 84                 # percentile of the pooled draw chi^2 at the pale end of the structure colour scale
 
 
-def radial(task):
-    # silicate wind + shell (Teff, T_in, tau_V, f_wind, y_shell, gap, Y_shell): run_radial
-    from rsg_phot.dust_twoshell import twoshell_likelihood
-    teff, tin, tau, fw, ys, g, Ys = task
-    return run_radial(twoshell_likelihood, {'temp': teff, 'dust_temp': tin, 'tau': tau, 'f_wind': fw, 'y_shell': ys,
-                                            'gap': g, 'Y_shell': Ys})
+def sed_band(n, q=(16, 84)):
+    # q percentiles at each wavelength of the host-reddened SEDs of N_BAND seeded posterior draws of the fit n
+    smp = n.results.samples_equal(rstate=np.random.default_rng(0))
+    idx = np.random.default_rng(1).choice(len(smp), N_BAND, replace=False)
+    return np.percentile([model_sed(n, th)[3] for th in smp[idx]], q, axis=0)
 
 
-def structure(n, thetas, rerun=False):
-    # radius (cm), dust density (g cm^-3) and T_d (K) at each sample in thetas
-    from rsg_phot.dust_twoshell import windshell_density_profile
-    col = {k: i for i, k in enumerate(n.model_fit_params)}
-    teff, tin = n.model.meta['temp'], n.fixed['dust_temp']
-    tasks = [(teff, tin) + tuple(float(th[col[k]]) for k in ('tau_V',) + GEO) for th in thetas]
-    prof = cached_radial(CACHE / 'two_shell_radial.pkl', radial, tasks, rerun)
-    kap, out = kappa_v(), []
-    for (r1, yd, td), th in zip(prof, thetas):
-        ri = r1 * np.sqrt(10**(th[col['luminosity']] - 4))
-        y, eta, _ = windshell_density_profile(*(th[col[k]] for k in GEO))
+def density_draws(n, kappa):
+    # maximum likelihood (first) and N_STRUCT seeded posterior draws of the wind + shell fit n: profiles {r, rho} and chi^2
+    smp = n.results.samples_equal(rstate=np.random.default_rng(0))
+    idx = np.random.default_rng(1).choice(len(smp), N_STRUCT, replace=False)
+    thetas = np.vstack([n.results.samples[np.argmax(n.results.logl)], smp[idx]])
+    p = {**n.fixed, **dict(zip(n.model_fit_params, thetas.T))}
+    p = {k: np.broadcast_to(v, len(thetas)) for k, v in p.items()}
+    R_in = n.model.r_in(p['luminosity'], *(p[n.GRID_NAMES.get(k, k)] for k in n.model.AXES))
+    prof, chi2 = [], []
+    for j, th in enumerate(thetas):
+        y, eta, _ = windshell_density_profile(*(p[k][j] for k in GEO))
         eta = eta / np.trapezoid(eta, y)
-        out.append(dict(r=y * ri, rho=th[col['tau_V']] * eta / (kap * ri),
-                        td=10**np.interp(np.log10(y), np.log10(yd), np.log10(td))))
-    return out
+        prof.append(dict(r=y * R_in[j], rho=p['tau_V'][j] * eta / (kappa * R_in[j])))
+        chi2.append(chi2_radmc(n.phot, n.model_flux(th)))
+    return prof, np.array(chi2)
 
 
-def plot_structure(prof, fname, labelfontsize=15, tickfontsize=14, legendfontsize=12):
-    # T_d(r), rho_d(r), dust mass-loss history at V_WIND (maximum likelihood thick, draws thin) and an ML density slice
-    fig, ((aT, aR), (aM, aS)) = plt.subplots(2, 2, figsize=(10, 8), gridspec_kw={'hspace': 0.2, 'wspace': 0.32})
-    v = V_WIND * 1e5
-    for j, o in enumerate(prof):
-        kw = dict(color='C0', lw=2, zorder=5) if j == 0 else dict(color='C1', lw=0.5, alpha=0.25, zorder=2)
-        aT.plot(o['r'], o['td'], **kw)
-        aR.plot(o['r'], o['rho'], **kw)
-        aM.plot(o['r'] / v / YR, 4 * np.pi * o['r']**2 * o['rho'] * v * YR / MSUN, **kw)
-    for a, xl, yl in ((aT, 'r (cm)', r'$T_d$ (K)'), (aR, 'r (cm)', r'$\rho_d$ (g cm$^{-3}$)'),
-                      (aM, f'lookback time at {V_WIND:g} km s$^{{-1}}$ (yr)', r'$\dot{M}_d$ (M$_\odot$ yr$^{-1}$)')):
-        a.set(xscale='log', yscale='log')
-        a.set_xlabel(xl, fontsize=labelfontsize)
-        a.set_ylabel(yl, fontsize=labelfontsize)
-    from matplotlib.ticker import NullFormatter, ScalarFormatter
-    aT.set_yticks([100, 200, 400, 800])
-    aT.yaxis.set_major_formatter(ScalarFormatter())
-    aT.yaxis.set_minor_formatter(NullFormatter())
-    aR.set_ylim(prof[0]['rho'].min() / 3, None)
-    aM.set_ylim(4 * np.pi * (prof[0]['r']**2 * prof[0]['rho']).min() * v * YR / MSUN / 3, None)
-    aT.legend(handles=[plt.Line2D([], [], color='C0', lw=2, label='maximum likelihood'),
-                       plt.Line2D([], [], color='C1', lw=1.5, alpha=0.7, label='posterior draws')], fontsize=legendfontsize)
-    # slice through the maximum-likelihood density
-    o = prof[0]
-    sc = 10.**np.floor(np.log10(o['r'][-1]))                # slice axes in units of sc cm
-    rc, L = o['r'] / sc, 1.05 * o['r'][-1] / sc
-    xx = np.linspace(-L, L, 801)
-    R = np.hypot(*np.meshgrid(xx, xx))
-    img = np.where((R >= rc[0]) & (R <= rc[-1]), 10**np.interp(np.log10(np.maximum(R, rc[0] / 10)), np.log10(rc), np.log10(o['rho'])), np.nan)
-    im = aS.imshow(img, extent=[-L, L, -L, L], origin='lower', cmap='magma', norm=LogNorm(o['rho'].min(), o['rho'].max()))
-    aS.set_aspect('equal')
-    aS.set_xlabel(f'x ($10^{{{np.log10(sc):.0f}}}$ cm)', fontsize=labelfontsize)
-    aS.set_ylabel(f'z ($10^{{{np.log10(sc):.0f}}}$ cm)', fontsize=labelfontsize)
-    cb = fig.colorbar(im, ax=aS, shrink=0.85, pad=0.03)
-    cb.set_label(r'$\rho_d$ (g cm$^{-3}$)', fontsize=labelfontsize)
-    cb.ax.tick_params(labelsize=tickfontsize)
-    for a in (aT, aR, aM, aS):
-        a.tick_params(axis='both', which='both', labelsize=tickfontsize)
-    fig.savefig(fname, bbox_inches='tight', dpi=400)
+def shade(c, pale=0.9):
+    # colour map from c (low chi^2) to c blended a fraction pale toward white (high chi^2)
+    c = np.array(to_rgb(c))
+    return LinearSegmentedColormap.from_list('', [c, c + pale * (1 - c)])
 
 
-def main():
-    rerun = '--rerun' in sys.argv
-    phot = load_phot(instruments=['NIRCam', 'MIRI'], name=f'')
+def dark(c, f=0.35):
+    # c blended a fraction f toward black (the maximum-likelihood line)
+    return tuple((1 - f) * np.array(to_rgb(c)))
+
+
+def plot_fit(phot, fits, fname, labelfontsize=15, tickfontsize=14, legendfontsize=12):
+    # SED with each fit's maximum likelihood and 16-84th percentile band (top), residuals in sigma (bottom);
+    # fits {name: (ML band fluxes, lam, ML SED, band (2, nlam), chi2)}
     det, ul = ~phot['uplim'], phot['uplim']
     sig = np.hypot(phot['fluxerr'], FLOOR * phot['flux'])
-
-    fits = {}
-    for name, (grid, label, c, ls) in GRIDS.items():
-        n = fit(grid, phot, rerun)
-        p, m, lam, sed = ml_sed(n)
-        smp = n.results.samples_equal(rstate=np.random.default_rng(0))     # seeded: reproducible draws and cache
-        print(f'\n{name} ({grid}): log Z {n.results.logz[-1]:.2f}, ML chi2 {chi2_radmc(n.phot, m):.1f}')
-        print('    ML: ' + ', '.join(f'{k} {v:.4g}' for k, v in p.items()))
-        print('    16/50/84: ' + '; '.join(f'{k} ' + '/'.join(f'{q:.4g}' for q in np.percentile(smp[:, i], [16, 50, 84]))
-                                          for i, k in enumerate(n.model_fit_params)))
-        fits[name] = (p, m, lam, sed, chi2_radmc(n.phot, m))
-        if name == 'two shell':
-            idx = np.random.default_rng(1).choice(len(smp), N_DRAW, replace=False)
-            draws = [model_sed(n, th)[3] for th in smp[idx]]
-            prof = structure(n, [n.results.samples[np.argmax(n.results.logl)]] + list(smp[idx]), rerun)
-
-    # --- plot: SED + ML fits (top), residuals in sigma (bottom)
-    legendfontsize = 12
-    tickfontsize = 14
-    labelfontsize = 15
     fig, (ax, rx) = plt.subplots(2, 1, sharex=True, height_ratios=[3, 1], figsize=(6, 5))
     ax.errorbar(phot['wave'][det], phot['flux'][det], yerr=[phot['err_lo'][det], phot['err_hi'][det]],
-                fmt='o', mfc='royalblue', mec='black', ms=6, zorder=5, label='NIRCam + MIRI photometry')
+                fmt='o', mfc='royalblue', mec='black', ms=6, zorder=5)
     ax.errorbar(phot['wave'][ul], phot['flux'][ul], yerr=0.3 * phot['flux'][ul], uplims=True,
                 fmt='_', color='royalblue', ms=8, zorder=5, alpha=0.8)
-    lam = fits['two shell'][2]
-    for d in draws:
-        ax.plot(lam, d, color='C1', lw=0.5, alpha=0.25, zorder=1)
-    for name, (grid, label, c, ls) in GRIDS.items():
-        p, m, lam, sed, chi2 = fits[name]
-        ax.plot(lam, sed, color=c, ls=ls, label=f'{label}, $\\chi^2$ = {chi2:.1f}', lw=1.8, zorder=3)
-        rx.plot(phot['wave'][det], ((phot['flux'] - m) / sig)[det], 'o' + ls, color=c, ms=4)
+    # legend: each fit as its band with the maximum-likelihood line drawn over it
+    hs = [plt.Line2D([], [], ls='none', marker='o', mfc='royalblue', mec='black', ms=6)]
+    lbs = ['NIRCam + MIRI photometry']
+    for name, (grid, label, c, nk, leg) in GRIDS.items():
+        m, lam, sed, band, chi2 = fits[name]
+        ax.fill_between(lam, *band, color=c, alpha=BAND_ALPHA, lw=0, zorder=1)
+        ax.plot(lam, sed, color=c, lw=1.8, zorder=3)
+        rx.plot(phot['wave'][det], ((phot['flux'] - m) / sig)[det], 'o-', color=c, ms=4)
+        hs.append((Patch(color=c, alpha=BAND_ALPHA, lw=0), plt.Line2D([], [], color=c, lw=1.8)))
+        lbs.append(f'{label}, $\\chi^2$ = {chi2:.1f}')
     rx.axhline(0, color='k', lw=0.8)
     ax.set(xscale='log', yscale='log', xlim=(1.0, 30), ylim=(0.05, 200))
     ax.set_ylabel(r'$F_\nu$ ($\mu$Jy)', fontsize=labelfontsize)
@@ -142,11 +105,84 @@ def main():
     rx.set_ylabel(r'$\Delta / \sigma$', fontsize=labelfontsize)
     plt.subplots_adjust(hspace=0.09)
     fig.align_ylabels([ax, rx])
-    ax.legend(fontsize=legendfontsize, loc='upper left', labelspacing=0.3, framealpha=0.9)
+    ax.legend(hs, lbs, fontsize=legendfontsize, loc='upper left', labelspacing=0.3, framealpha=0.9)
     for a in (ax, rx):
         a.tick_params(axis='both', which='both', labelsize=tickfontsize)
-    fig.savefig(HERE / 'two_shell_fit.png', bbox_inches='tight', dpi=400)
-    plot_structure(prof, HERE / 'two_shell_structure.png', labelfontsize, tickfontsize, legendfontsize)
+    fig.savefig(fname, bbox_inches='tight', dpi=400)
+
+
+def plot_structure(res, fname, labelfontsize=15, tickfontsize=14, legendfontsize=12):
+    # rho_d(r) of each fit, res {name: (profiles, chi2)} from density_draws: draws shaded by chi^2 on one scale,
+    # maximum likelihood thick, grey dashed steady winds at V_WIND
+    pooled = np.concatenate([chi2[1:] for _, chi2 in res.values()])
+    norm = Normalize(pooled.min(), np.percentile(pooled, CHI2_HI))
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.8), sharex=True, sharey=True, gridspec_kw={'wspace': 0.02})
+    for a, (name, (grid, label, c, nk, leg)) in zip(axes, GRIDS.items()):
+        prof, chi2 = res[name]
+        cmap = shade(c)
+        for j in np.argsort(chi2[1:])[::-1] + 1:           # high chi^2 first, so the best draws lie on top
+            a.plot(prof[j]['r'], prof[j]['rho'], color=cmap(norm(chi2[j])), lw=0.6, alpha=DRAW_ALPHA, zorder=2)
+        a.plot(prof[0]['r'], prof[0]['rho'], color=dark(c), lw=2, zorder=5,
+               path_effects=[patheffects.withStroke(linewidth=3, foreground='white')])
+        handles = [plt.Line2D([], [], color=dark(c), lw=2, label=f'max. likelihood, $\\chi^2$ = {chi2[0]:.1f}'),
+                   plt.Line2D([], [], color=cmap(0.3), lw=1, alpha=DRAW_ALPHA, label='posterior draws')]
+        if a is axes[0]:
+            handles.append(plt.Line2D([], [], color='grey', ls='--', lw=0.8, alpha=0.6,
+                                      label=rf'$\dot{{M}}_d$ ($M_\odot$ yr$^{{-1}}$), $v_w$ = {V_WIND:g} km s$^{{-1}}$'))
+        a.legend(handles=handles, fontsize=legendfontsize, framealpha=0.9, **leg)
+        x, ha = LABEL_POS[name]
+        a.text(x, 0.89, label, transform=a.transAxes, ha=ha, va='top', fontsize=labelfontsize, color=c, zorder=7,
+               bbox=dict(fc='white', ec='none', alpha=0.7, pad=0.5))      # below the mass-loss labels on the top edge
+    # common limits: from just inside the smallest R_in to just outside the largest outer radius, and from just below
+    # the lowest maximum-likelihood gap floor (amC; deeper draw gaps run off the bottom) to above the highest draw
+    every = [o for prof, _ in res.values() for o in prof]
+    axes[0].set(xscale='log', yscale='log', xlim=(min(o['r'][0] for o in every) / 2, 2 * max(o['r'][-1] for o in every)),
+                ylim=(min(prof[0]['rho'].min() for prof, _ in res.values()) / 2, 3 * max(o['rho'].max() for o in every)))
+    v = V_WIND * 1e5 * YR                                   # cm per yr: top axis, lookback time r / V_WIND
+    secs = []
+    for a in axes:
+        mdot_lines(a)
+        a.tick_params(axis='both', which='both', labelsize=tickfontsize)
+        a.tick_params(axis='x', which='both', top=False)
+        secs.append(a.secondary_xaxis('top', functions=(lambda r: r / v, lambda t: t * v)))
+        secs[-1].tick_params(axis='x', which='both', labelsize=tickfontsize)
+    axes[0].set_ylabel(r'$\rho_d$ (g cm$^{-3}$)', fontsize=labelfontsize)
+    # one x label below and one above both panels, centred on the pair, just outside the drawn tick labels
+    fig.canvas.draw()
+    rend, inv, pad = fig.canvas.get_renderer(), fig.transFigure.inverted(), 6 * fig.dpi / 72
+    xc = (axes[0].get_position().x0 + axes[1].get_position().x1) / 2
+    ybot = inv.transform((0, min(a.xaxis.get_tightbbox(rend).y0 for a in axes) - pad))[1]
+    ytop = inv.transform((0, max(sx.get_tightbbox(rend).y1 for sx in secs) + pad))[1]
+    fig.text(xc, ybot, 'r (cm)', ha='center', va='top', fontsize=labelfontsize)
+    fig.text(xc, ytop, f'lookback time at $v_w$ = {V_WIND:g} km s$^{{-1}}$ (yr)', ha='center', va='bottom',
+             fontsize=labelfontsize)
+    fig.savefig(fname, bbox_inches='tight', dpi=400)
+
+
+def main():
+    rerun = '--rerun' in sys.argv
+    phot = load_phot(instruments=['NIRCam', 'MIRI'], name=f'')
+
+    fits, res = {}, {}
+    for name, (grid, label, c, nk, leg) in GRIDS.items():
+        n = fit(grid, phot, rerun)
+        p, m, lam, sed = ml_sed(n)
+        smp = n.results.samples_equal(rstate=np.random.default_rng(0))     # seeded: reproducible draws
+        print(f'\n{name} wind + shell ({grid}): log Z {n.results.logz[-1]:.2f}, ML chi2 {chi2_radmc(n.phot, m):.1f}')
+        print('    ML: ' + ', '.join(f'{k} {v:.4g}' for k, v in p.items()))
+        print('    16/50/84: ' + '; '.join(f'{k} ' + '/'.join(f'{q:.4g}' for q in np.percentile(smp[:, i], [16, 50, 84]))
+                                          for i, k in enumerate(n.model_fit_params)))
+        fits[name] = (m, lam, sed, sed_band(n), chi2_radmc(n.phot, m))
+        res[name] = density_draws(n, kappa_v(nk=nk))
+        chi2 = res[name][1]
+        print(f'    structure draws chi2 min/16/50/84/max '
+              + '/'.join(f'{q:.1f}' for q in np.percentile(chi2[1:], [0, 16, 50, 84, 100])))
+
+    legendfontsize = 12
+    tickfontsize = 14
+    labelfontsize = 15
+    plot_fit(phot, fits, HERE / 'two_shell_fit.png', labelfontsize, tickfontsize, legendfontsize)
+    plot_structure(res, HERE / 'two_shell_structure.png', labelfontsize, tickfontsize, legendfontsize)
 
 
 if __name__ == '__main__':

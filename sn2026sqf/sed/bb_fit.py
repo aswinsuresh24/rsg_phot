@@ -105,7 +105,7 @@ ax.errorbar(phot['wave'][ul], phot['flux'][ul], yerr=0.3 * phot['flux'][ul], upl
             fmt='_', color='royalblue', ms=8, zorder=5, alpha=0.8)
 ax.errorbar(hst_phot['wave'][hst_ul], hst_phot['flux'][hst_ul], yerr=0.3 * hst_phot['flux'][hst_ul], uplims=True,
             fmt='_', color='gray', ms=5, zorder=5, alpha=0.8)
-for n, c in zip(NBB, ['C0', 'C1', 'C2']):
+for n, c in zip(NBB, ['#233D4D', '#FE7F2D', '#619B8A']):
     lb_ = ' + '.join(f'{int(T)} K' for T, R in components(fits[n]))
     lb_ += f', $\\chi^2$ = {chi2(fits[n]):.1f}'
     ax.plot(lam, model(lam, fits[n]), color=c, label=lb_, lw=1.5)

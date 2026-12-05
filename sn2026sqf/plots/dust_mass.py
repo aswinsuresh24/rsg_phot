@@ -19,12 +19,12 @@ from single_shell_fit import HERE, NK_CARBON, fit, load_phot
 from two_shell_fit import GEO, MSUN, kappa_v
 from rsg_phot.dust_twoshell import windshell_density_profile
 
-# grid: (label, colour, line style, n,k mix for kappa_V; None = silicate). Colour = dust as in the fit plots (silicate C0,
-# amC C2), line style = geometry (wind + shell solid, single shell dashed)
-FITS = {'twoshell_SilOw_cor15': ('Silicate wind + shell', 'C0', '-', None),
-        'shell_SilOw_cor15': ('Silicate single shell', 'C0', '--', None),
-        'twoshell_amC': ('amC wind + shell', 'C2', '-', NK_CARBON),
-        'shell_amC': ('amC single shell', 'C2', '--', NK_CARBON)}
+# grid: (label, colour, line style, n,k mix for kappa_V; None = silicate). Colour = dust as in the fit plots (silicate
+# #20A4F3, amC #FF5A5F), line style = geometry (wind + shell solid, single shell dashed)
+FITS = {'twoshell_SilOw_cor15': ('Silicate wind + shell', '#20A4F3', '-', None),
+        'shell_SilOw_cor15': ('Silicate single shell', '#20A4F3', '--', None),
+        'twoshell_amC': ('Carbon wind + shell', '#FF5A5F', '-', NK_CARBON),
+        'shell_amC': ('Carbon single shell', '#FF5A5F', '--', NK_CARBON)}
 
 
 def y2_mean(p, nu=500):
