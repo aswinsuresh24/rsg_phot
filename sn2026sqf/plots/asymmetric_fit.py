@@ -101,7 +101,7 @@ def main():
     print(f'1D amC wind + shell ML chi2 {chi1:.2f}; asymmetric (i {INC:g}) chi2 {chi2:.2f}, check {chi2_radmc(n.phot, m2):.2f}')
 
     fig = plt.figure(figsize=(13, 5.4))
-    gs = fig.add_gridspec(2, 2, height_ratios=[3, 1], width_ratios=[1.25, 1], hspace=0.09, wspace=0.22)
+    gs = fig.add_gridspec(2, 2, height_ratios=[3, 1], width_ratios=[1.25, 1], hspace=0.09, wspace=0.16)
     ax, rx, cx = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[1, 0]), fig.add_subplot(gs[:, 1])
 
     # --- SED (style of two_shell_fit.plot_fit)
