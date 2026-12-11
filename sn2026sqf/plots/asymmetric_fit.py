@@ -71,7 +71,7 @@ def binary(ax, dx, ms):
 
 def observer(ax, L, fs):
     # arrow along INC to radius L, then an eye '<)' looking back at the source: lids meeting beyond the arrow tip,
-    # cornea arc (centred on the lid vertex) facing the source, and a concentric inner arc
+    # open (no cornea line) towards the source, with an arc centred on the lid vertex
     a = np.radians(INC)
     u = np.array([np.sin(a), np.cos(a)])                 # outward along the sightline
     p = np.array([-u[1], u[0]])
@@ -82,12 +82,10 @@ def observer(ax, L, fs):
     for e in ends:
         ax.plot(*zip(v, e), color='k', lw=1.3, zorder=8, solid_capstyle='round')
     t = np.linspace(-half, half, 30)
-    arc = v[:, None] - size * (np.cos(t) * u[:, None] + np.sin(t) * p[:, None])
-    ax.plot(*arc, color='k', lw=1.3, zorder=8)
-    iris = v[:, None] - 0.68 * size * (np.cos(t) * u[:, None] + np.sin(t) * p[:, None])   # inner arc, concentric
-    ax.plot(*iris, color='k', lw=1.1, zorder=8)
+    iris = v[:, None] - 0.55 * size * (np.cos(t) * u[:, None] + np.sin(t) * p[:, None])   # arc centred on the lid vertex
+    ax.plot(*iris, color="k", lw=1.2, zorder=8)
     tip = L * u
-    ax.text(tip[0] - 0.1, tip[1] + 0.12, 'to observer', fontsize=fs, ha='right', va='bottom', zorder=8)
+    ax.text(tip[0] - 0.3, tip[1] + 0.12, 'to observer', fontsize=fs, ha='right', va='bottom', zorder=8)
 
 
 def main():
