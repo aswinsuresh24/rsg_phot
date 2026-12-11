@@ -156,15 +156,15 @@ def main():
     observer(cx, 3.7, legendfontsize)
     cx.text(-0.5 * (r_s0 + r_s1), 0.45, 'shell', ha='center', va='bottom', fontsize=legendfontsize, zorder=8)
     cx.text(-0.55 * r_w, 0.45, 'wind', ha='center', va='bottom', fontsize=legendfontsize, zorder=8)
-    cx.text(1.7, ZLIM - 0.55, 'polar cavity', ha='center', va='center', fontsize=legendfontsize, color='grey')
+    cx.text(0, 2.35, 'polar cavity', ha='center', va='center', fontsize=legendfontsize, color='grey')
     # dust mass and outer radius of each component, boxed in the polar cavities with a leader to the component
     box = dict(boxstyle='round,pad=0.3', fc='white', ec='0.45', lw=0.8)
     for txt, xy, xyt, va in ((f'$M_d = {sci(m_s)}\\,M_\\odot$\n$R_{{\\rm out}} = {sci(r_s1 * U)}$ cm',
                               (-0.5 * (r_s0 + r_s1) * np.cos(np.radians(28)), 0.5 * (r_s0 + r_s1) * np.sin(np.radians(28))),
-                              (-1.75, ZLIM - 0.15), 'top'),
+                              (-2.75, 2.85), 'bottom'),
                              (f'$M_d = {sci(m_w)}\\,M_\\odot$\n$R_{{\\rm out}} = {sci(r_w * U)}$ cm',
                               (-0.6 * r_w * np.cos(np.radians(22)), -0.6 * r_w * np.sin(np.radians(22))),
-                              (-1.75, -ZLIM + 0.15), 'bottom')):
+                              (0, -1.85), 'top')):
         cx.annotate(txt, xy=xy, xytext=xyt, ha='center', va=va, fontsize=legendfontsize - 2, bbox=box, zorder=12,
                     arrowprops=dict(arrowstyle='-', color='0.45', lw=0.8, shrinkA=0, shrinkB=2))
     cx.set_aspect('equal')
