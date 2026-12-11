@@ -27,7 +27,7 @@ RUN = ROOT / '2026sqf_tmp/l2ce/runs/thc52_h20_c10_avg_tsc1.2_ys22/result.pkl'
 INC = 75.                    # viewing angle from the pole (deg) of the asymmetric model shown
 THC, H_MID = 52., 20.        # polar cavity half-opening and midplane half-thickness (deg) of RUN
 Y_SHELL, GAP, YY_SHELL = 22., 1.2101, 1.6728       # RUN radial profile in units of R_in
-C_1D, C_2D = '#FF5A5F', '#3D348B'                  # 1D amC (as two_shell_fit.py), asymmetric
+C_1D, C_2D = '#FF5A5F', '#087E8B'                  # 1D amC (as two_shell_fit.py), 2D axisymmetric
 C_DUST, C_CE = 'C2', '#3a6ea5'                     # cartoon: dust (as progenitor_cartoon.py), CE gas
 N_BAND, BAND_ALPHA = 500, 0.25                     # posterior SEDs behind the 16-84th percentile band, its opacity
 
@@ -63,11 +63,32 @@ def dust(ax, r_in, r_w, r_s0, r_s1, outer=True):
         band(ax, r_s0, r_s1, b_open, fc=C_DUST, ec='none', alpha=0.55, zorder=4)
 
 
+def binary(ax, dx, ms):
+    # schematic AGB star (red) + white dwarf (small, white) at +-dx about the centre (separation not to scale)
+    ax.plot(-dx, 0, 'o', color='firebrick', ms=ms, mec='k', mew=0.5, zorder=11)
+    ax.plot(dx, 0, 'o', color='white', ms=0.55 * ms, mec='k', mew=0.6, zorder=11)
+
+
 def observer(ax, L, fs):
+    # arrow along INC to radius L, then an eye '<)' looking back at the source: lids meeting beyond the arrow tip,
+    # cornea arc (centred on the lid vertex) facing the source
     a = np.radians(INC)
-    ax.annotate('', xy=(L * np.sin(a), L * np.cos(a)), xytext=(0, 0),
-                arrowprops=dict(arrowstyle='->', color='k', lw=1.2), zorder=8)
-    ax.text(L * np.sin(a), L * np.cos(a) + 0.08 * L, 'to observer', fontsize=fs, ha='right', va='bottom', zorder=8)
+    u = np.array([np.sin(a), np.cos(a)])                 # outward along the sightline
+    p = np.array([-u[1], u[0]])
+    ax.annotate('', xy=L * u, xytext=(0, 0), arrowprops=dict(arrowstyle='->', color='k', lw=1.2), zorder=8)
+    size, half = 0.5, np.radians(28)
+    v = (L + 0.1 + size) * u                             # lid vertex
+    ends = [v - size * (np.cos(half) * u + s * np.sin(half) * p) for s in (1, -1)]
+    for e in ends:
+        ax.plot(*zip(v, e), color='k', lw=1.3, zorder=8, solid_capstyle='round')
+    t = np.linspace(-half, half, 30)
+    arc = v[:, None] - size * (np.cos(t) * u[:, None] + np.sin(t) * p[:, None])
+    ax.plot(*arc, color='k', lw=1.3, zorder=8)
+    pup = v - 0.72 * size * u
+    ax.plot(*pup, 'o', color='k', ms=3, zorder=8)
+    tip = L * u
+    ax.text(tip[0] - 0.1, tip[1] + 0.12, 'to observer', fontsize=fs, ha='right', va='bottom', zorder=8,
+            bbox=dict(fc='white', ec='none', alpha=0.75, pad=1))
 
 
 def main():
@@ -102,7 +123,7 @@ def main():
           (Patch(color=C_1D, alpha=BAND_ALPHA, lw=0), plt.Line2D([], [], color=C_1D, lw=1.8)),
           plt.Line2D([], [], color=C_2D, lw=1.8)]
     lbs = ['NIRCam + MIRI photometry', f'amC wind + shell (1D), $\\chi^2$ = {chi1:.1f}',
-           f'asymmetric (2D), $i$ = {INC:g}$^\\circ$, $\\chi^2$ = {chi2:.1f}']
+           f'2D axisymmetric, $i$ = {INC:g}$^\\circ$, $\\chi^2$ = {chi2:.1f}']
     ax.legend(hs, lbs, fontsize=legendfontsize, loc='upper left', labelspacing=0.3, framealpha=0.9)
     rx.axhline(0, color='k', lw=0.8)
     for y in (-1, 1):
@@ -119,11 +140,11 @@ def main():
     U = 1e16
     r_w, r_s0, r_s1 = r_in * Y_SHELL / GAP / U, r_in * Y_SHELL / U, r_in * Y_SHELL * YY_SHELL / U
     dust(cx, r_in / U, r_w, r_s0, r_s1)
-    cx.plot(0, 0, '*', color='firebrick', ms=11, mec='k', mew=0.5, zorder=9)
-    observer(cx, 4.3, legendfontsize)
+    binary(cx, 0.13, 7)
+    observer(cx, 3.7, legendfontsize)
     cx.text(-0.5 * (r_s0 + r_s1), 0.45, 'shell', ha='center', va='bottom', fontsize=legendfontsize, zorder=8)
     cx.text(-0.55 * r_w, 0.45, 'wind', ha='center', va='bottom', fontsize=legendfontsize, zorder=8)
-    cx.text(0, 4.3, 'polar cavity', ha='center', va='center', fontsize=legendfontsize, color='grey')
+    cx.text(0, 2.9, 'polar cavity', ha='center', va='center', fontsize=legendfontsize, color='grey')
     cx.set_aspect('equal')
     cx.set(xlim=(-4.8, 4.8), ylim=(-4.8, 4.8))
     cx.set_xlabel(r'$x$ ($10^{16}$ cm)', fontsize=labelfontsize)
@@ -136,7 +157,7 @@ def main():
     dust(ix, r_in / V, 10, 0, 0, outer=False)
     ix.add_patch(Circle((0, 0), r_in / V, fc=C_CE, ec='none', alpha=0.25, zorder=5))
     ix.add_patch(Circle((0, 0), r_in / V, fc='none', ec=C_CE, ls='--', lw=1.2, zorder=6))
-    ix.plot(0, 0, '*', color='firebrick', ms=8, mec='k', mew=0.5, zorder=9)
+    binary(ix, 0.35, 9)
     ix.text(0, 1.2 * r_in / V, 'CE gas', color=C_CE, ha='center', va='bottom', fontsize=legendfontsize - 1, zorder=8)
     ix.plot([-0.5, 0.5], [-2.0, -2.0], color='k', lw=1.5, zorder=8)                 # scale bar
     ix.text(0, -2.15, r'$10^{15}$ cm', ha='center', va='top', fontsize=tickfontsize - 5, zorder=8)
