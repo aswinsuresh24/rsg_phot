@@ -114,7 +114,7 @@ def main():
     print(f'1D amC wind + shell ML chi2 {chi1:.2f}; asymmetric (i {INC:g}) chi2 {chi2:.2f}, check {chi2_radmc(n.phot, m2):.2f}')
 
     fig = plt.figure(figsize=(13, 4.4))
-    gs = fig.add_gridspec(2, 2, height_ratios=[3, 1], width_ratios=[1, 1.1], hspace=0.09, wspace=0.2)
+    gs = fig.add_gridspec(2, 2, height_ratios=[3, 1], width_ratios=[1, 0.99], hspace=0.09, wspace=0.2)
     ax, rx, cx = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[1, 0]), fig.add_subplot(gs[:, 1])
 
     # --- SED (style of two_shell_fit.plot_fit)
@@ -153,7 +153,7 @@ def main():
     print(f'dust masses: wind {m_w:.2e}, shell {m_s:.2e} Msun; outer radii wind {r_w * U:.2e}, shell {r_s1 * U:.2e} cm')
     dust(cx, r_in / U, r_w, r_s0, r_s1)
     binary(cx, 0.13, 7)
-    observer(cx, 3.7, legendfontsize)
+    observer(cx, 4.35, legendfontsize)
     cx.text(-0.5 * (r_s0 + r_s1), 0.45, 'shell', ha='center', va='bottom', fontsize=legendfontsize, zorder=8)
     cx.text(-0.55 * r_w, 0.45, 'wind', ha='center', va='bottom', fontsize=legendfontsize, zorder=8)
     cx.text(0, 2.35, 'polar cavity', ha='center', va='center', fontsize=legendfontsize, color='grey')
@@ -161,20 +161,20 @@ def main():
     box = dict(boxstyle='round,pad=0.3', fc='white', ec='0.45', lw=0.8)
     for txt, xy, xyt, va in ((f'$M_d = {sci(m_s)}\\,M_\\odot$\n$R_{{\\rm out}} = {sci(r_s1 * U)}$ cm',
                               (-0.5 * (r_s0 + r_s1) * np.cos(np.radians(28)), 0.5 * (r_s0 + r_s1) * np.sin(np.radians(28))),
-                              (-2.75, 2.85), 'bottom'),
+                              (-2.3, 2.85), 'bottom'),
                              (f'$M_d = {sci(m_w)}\\,M_\\odot$\n$R_{{\\rm out}} = {sci(r_w * U)}$ cm',
                               (-0.6 * r_w * np.cos(np.radians(22)), -0.6 * r_w * np.sin(np.radians(22))),
                               (0, -1.85), 'top')):
         cx.annotate(txt, xy=xy, xytext=xyt, ha='center', va=va, fontsize=legendfontsize - 2, bbox=box, zorder=12,
                     arrowprops=dict(arrowstyle='-', color='0.45', lw=0.8, shrinkA=0, shrinkB=2))
     cx.set_aspect('equal')
-    cx.set(xlim=(-4.6, 7.4), ylim=(-ZLIM, ZLIM))
+    cx.set(xlim=(-4.6, 6.6), ylim=(-ZLIM, ZLIM))
     cx.set_xlabel(r'$x$ ($10^{16}$ cm)', fontsize=labelfontsize)
     cx.set_ylabel(r'$z$ ($10^{16}$ cm)', fontsize=labelfontsize)
 
-    # inset (right of the dust): inner 3e15 cm (units 1e15 cm), CE ejecta inside R_in
+    # inset (lower right, over the edge of the shell): inner 3e15 cm (units 1e15 cm), CE ejecta inside R_in
     V, Z = 1e15, 3.
-    bx, by, bw = 4.55, -ZLIM + 0.15, 2.7                      # inset corner and side (cartoon units)
+    bx, by, bw = 3.75, -ZLIM + 0.15, 2.7                      # inset corner and side (cartoon units)
     ix = cx.inset_axes([bx, by, bw, bw], transform=cx.transData)
     dust(ix, r_in / V, 10, 0, 0, outer=False)
     ix.add_patch(Circle((0, 0), r_in / V, fc=C_CE, ec='none', alpha=0.25, zorder=5))
