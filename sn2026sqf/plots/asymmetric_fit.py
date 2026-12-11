@@ -71,7 +71,7 @@ def binary(ax, dx, ms):
 
 def observer(ax, L, fs):
     # arrow along INC to radius L, then an eye '<)' looking back at the source: lids meeting beyond the arrow tip,
-    # cornea arc (centred on the lid vertex) facing the source
+    # cornea arc (centred on the lid vertex) facing the source, and a concentric inner arc
     a = np.radians(INC)
     u = np.array([np.sin(a), np.cos(a)])                 # outward along the sightline
     p = np.array([-u[1], u[0]])
@@ -84,11 +84,10 @@ def observer(ax, L, fs):
     t = np.linspace(-half, half, 30)
     arc = v[:, None] - size * (np.cos(t) * u[:, None] + np.sin(t) * p[:, None])
     ax.plot(*arc, color='k', lw=1.3, zorder=8)
-    pup = v - 0.72 * size * u
-    ax.plot(*pup, 'o', color='k', ms=3, zorder=8)
+    iris = v[:, None] - 0.68 * size * (np.cos(t) * u[:, None] + np.sin(t) * p[:, None])   # inner arc, concentric
+    ax.plot(*iris, color='k', lw=1.1, zorder=8)
     tip = L * u
-    ax.text(tip[0] - 0.1, tip[1] + 0.12, 'to observer', fontsize=fs, ha='right', va='bottom', zorder=8,
-            bbox=dict(fc='white', ec='none', alpha=0.75, pad=1))
+    ax.text(tip[0] - 0.1, tip[1] + 0.12, 'to observer', fontsize=fs, ha='right', va='bottom', zorder=8)
 
 
 def main():
