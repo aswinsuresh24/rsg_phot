@@ -1,0 +1,160 @@
+'''
+Asymmetric (2D RADMC-3D) amC model of the SN 2026sqf progenitor vs the 1D DUSTY amC wind + shell fit (asymmetric_fit.png).
+
+Left: SED. The 1D amC wind + detached shell fit (grid twoshell_amC, as two_shell_fit.py): maximum-likelihood SED and the
+16-84th percentile band of N_BAND posterior SEDs. The asymmetric model: the best RADMC-3D run of the L2 outflow + CE +
+shell test (2026sqf_tmp/l2ce/radmc_l2ce.py, tag RUN): pure amC (Zubko ACAR, KMH), the r^-2 wind + gap + detached shell
+radial profile of the best 1D sample inside R_ev (off-plane tau x 1.2, shell from 22 R_in), dust-free polar cavities
+within THC of the axis, and an equatorial midplane 1 + C exp(-(cos theta / sin H_MID)^2) on the wind (angle-averaged wind
+tau conserved), seen at INC from the pole; L refit (chi2_radmc on the same photometry, 5% floor). Residuals below.
+
+Right: to-scale meridional cross-section (densities qualitative) of the dust the progenitor SED constrains: wind with its
+midplane (R_in to y_shell / gap) and detached shell (to y_shell Y_shell), both absent in the polar cavities; inset: the
+inner 3e15 cm with the dust-free CE ejecta inside R_in (blue; required by the X-ray and Halpha gas, not by the SED).
+
+python asymmetric_fit.py   (synphot env; needs the cached twoshell_amC posterior and the RADMC result in 2026sqf_tmp)
+-> plots/asymmetric_fit.png
+'''
+import pickle
+
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.patches import Circle, Patch, Wedge
+
+from single_shell_fit import FLOOR, HERE, ROOT, chi2_radmc, fit, load_phot, ml_sed, model_sed
+
+RUN = ROOT / '2026sqf_tmp/l2ce/runs/thc52_h20_c10_avg_tsc1.2_ys22/result.pkl'
+INC = 75.                    # viewing angle from the pole (deg) of the asymmetric model shown
+THC, H_MID = 52., 20.        # polar cavity half-opening and midplane half-thickness (deg) of RUN
+Y_SHELL, GAP, YY_SHELL = 22., 1.2101, 1.6728       # RUN radial profile in units of R_in
+C_1D, C_2D = '#FF5A5F', '#3D348B'                  # 1D amC (as two_shell_fit.py), asymmetric
+C_DUST, C_CE = 'C2', '#3a6ea5'                     # cartoon: dust (as progenitor_cartoon.py), CE gas
+N_BAND, BAND_ALPHA = 500, 0.25                     # posterior SEDs behind the 16-84th percentile band, its opacity
+
+
+def sed_band(n, q=(16, 84)):
+    # q percentiles at each wavelength of the host-reddened SEDs of N_BAND seeded posterior draws of the fit n
+    smp = n.results.samples_equal(rstate=np.random.default_rng(0))
+    idx = np.random.default_rng(1).choice(len(smp), N_BAND, replace=False)
+    return np.percentile([model_sed(n, th)[3] for th in smp[idx]], q, axis=0)
+
+
+def asym_sed(n):
+    # RADMC SED at INC (lam um, uJy, L refit, host-reddened as the DUSTY fits), its band fluxes and chi^2
+    r = pickle.load(open(RUN, 'rb'))
+    chi2, dlogl, m = r['chi2'][INC]
+    lam, f = r['seds'][INC]
+    return lam, f * 10**dlogl * n._rp.extinction_law(lam * 1e4, 3.1 * 0.02, 3.1), np.asarray(m), chi2, r['RIN']
+
+
+def band(ax, r0, r1, b, **kw):
+    # dust at latitudes |b'| < b (deg) between radii r0 and r1, on both sides of the axis
+    for c in (0, 180):
+        ax.add_patch(Wedge((0, 0), r1, c - b, c + b, width=r1 - r0, **kw))
+
+
+def dust(ax, r_in, r_w, r_s0, r_s1, outer=True):
+    # wind (|b| < 90 - THC) with the midplane as nested wedges (darker towards the plane); shell if outer
+    b_open = 90 - THC
+    band(ax, r_in, r_w, b_open, fc=C_DUST, ec='none', alpha=0.25, zorder=2)
+    for h in (H_MID, 0.6 * H_MID, 0.3 * H_MID):
+        band(ax, r_in, r_w, h, fc=C_DUST, ec='none', alpha=0.2, zorder=3)
+    if outer:
+        band(ax, r_s0, r_s1, b_open, fc=C_DUST, ec='none', alpha=0.55, zorder=4)
+
+
+def observer(ax, L, fs):
+    a = np.radians(INC)
+    ax.annotate('', xy=(L * np.sin(a), L * np.cos(a)), xytext=(0, 0),
+                arrowprops=dict(arrowstyle='->', color='k', lw=1.2), zorder=8)
+    ax.text(L * np.sin(a), L * np.cos(a) + 0.08 * L, 'to observer', fontsize=fs, ha='right', va='bottom', zorder=8)
+
+
+def main():
+    labelfontsize, tickfontsize, legendfontsize = 15, 14, 12
+    phot = load_phot(instruments=['NIRCam', 'MIRI'], name='')
+    det, ul = ~phot['uplim'], phot['uplim']
+    sig = np.hypot(phot['fluxerr'], FLOOR * phot['flux'])
+
+    n = fit('twoshell_amC', phot)
+    _, m1, lam1, sed1 = ml_sed(n)
+    band1, chi1 = sed_band(n), chi2_radmc(n.phot, m1)
+    lam2, sed2, m2, chi2, r_in = asym_sed(n)
+    print(f'1D amC wind + shell ML chi2 {chi1:.2f}; asymmetric (i {INC:g}) chi2 {chi2:.2f}, check {chi2_radmc(n.phot, m2):.2f}')
+
+    fig = plt.figure(figsize=(13, 5.4))
+    gs = fig.add_gridspec(2, 2, height_ratios=[3, 1], width_ratios=[1.25, 1], hspace=0.09, wspace=0.22)
+    ax, rx, cx = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[1, 0]), fig.add_subplot(gs[:, 1])
+
+    # --- SED (style of two_shell_fit.plot_fit)
+    rx.sharex(ax)
+    ax.errorbar(phot['wave'][det], phot['flux'][det], yerr=[phot['err_lo'][det], phot['err_hi'][det]],
+                fmt='o', mfc='royalblue', mec='black', ms=6, zorder=5)
+    ax.errorbar(phot['wave'][ul], phot['flux'][ul], yerr=0.3 * phot['flux'][ul], uplims=True,
+                fmt='_', color='royalblue', ms=8, zorder=5, alpha=0.8)
+    ax.fill_between(lam1, *band1, color=C_1D, alpha=BAND_ALPHA, lw=0, zorder=1)
+    ax.plot(lam1, sed1, color=C_1D, lw=1.8, zorder=3)
+    k = (lam2 > 0.9) & (lam2 < 32)
+    ax.plot(lam2[k], sed2[k], color=C_2D, lw=1.8, zorder=4)
+    for m, c in ((m1, C_1D), (m2, C_2D)):
+        rx.plot(phot['wave'][det], ((phot['flux'] - m) / sig)[det], 'o-', color=c, ms=4)
+    hs = [plt.Line2D([], [], ls='none', marker='o', mfc='royalblue', mec='black', ms=6),
+          (Patch(color=C_1D, alpha=BAND_ALPHA, lw=0), plt.Line2D([], [], color=C_1D, lw=1.8)),
+          plt.Line2D([], [], color=C_2D, lw=1.8)]
+    lbs = ['NIRCam + MIRI photometry', f'amC wind + shell (1D), $\\chi^2$ = {chi1:.1f}',
+           f'asymmetric (2D), $i$ = {INC:g}$^\\circ$, $\\chi^2$ = {chi2:.1f}']
+    ax.legend(hs, lbs, fontsize=legendfontsize, loc='upper left', labelspacing=0.3, framealpha=0.9)
+    rx.axhline(0, color='k', lw=0.8)
+    for y in (-1, 1):
+        rx.axhline(y, color='grey', ls='--', lw=0.8, alpha=0.5, zorder=0)
+    ax.set(xscale='log', yscale='log', xlim=(1.0, 30), ylim=(0.05, 200))
+    rx.set(ylim=(-3, 3))
+    ax.tick_params(labelbottom=False)
+    ax.set_ylabel(r'$F_\nu$ ($\mu$Jy)', fontsize=labelfontsize)
+    rx.set_ylabel(r'$\Delta / \sigma$', fontsize=labelfontsize)
+    rx.set_xlabel(r'$\lambda$ ($\mu$m)', fontsize=labelfontsize)
+    fig.align_ylabels([ax, rx])
+
+    # --- cartoon (units 1e16 cm), radii to scale
+    U = 1e16
+    r_w, r_s0, r_s1 = r_in * Y_SHELL / GAP / U, r_in * Y_SHELL / U, r_in * Y_SHELL * YY_SHELL / U
+    dust(cx, r_in / U, r_w, r_s0, r_s1)
+    cx.plot(0, 0, '*', color='firebrick', ms=11, mec='k', mew=0.5, zorder=9)
+    observer(cx, 4.3, legendfontsize)
+    cx.text(-0.5 * (r_s0 + r_s1), 0.45, 'shell', ha='center', va='bottom', fontsize=legendfontsize, zorder=8)
+    cx.text(-0.55 * r_w, 0.45, 'wind', ha='center', va='bottom', fontsize=legendfontsize, zorder=8)
+    cx.text(0, 4.3, 'polar cavity', ha='center', va='center', fontsize=legendfontsize, color='grey')
+    cx.set_aspect('equal')
+    cx.set(xlim=(-4.8, 4.8), ylim=(-4.8, 4.8))
+    cx.set_xlabel(r'$x$ ($10^{16}$ cm)', fontsize=labelfontsize)
+    cx.set_ylabel(r'$z$ ($10^{16}$ cm)', fontsize=labelfontsize)
+
+    # inset (lower polar cavity): inner 3e15 cm (units 1e15 cm), CE ejecta inside R_in
+    V, Z = 1e15, 3.
+    pos = [0.32, 0.02, 0.36, 0.34]
+    ix = cx.inset_axes(pos)
+    dust(ix, r_in / V, 10, 0, 0, outer=False)
+    ix.add_patch(Circle((0, 0), r_in / V, fc=C_CE, ec='none', alpha=0.25, zorder=5))
+    ix.add_patch(Circle((0, 0), r_in / V, fc='none', ec=C_CE, ls='--', lw=1.2, zorder=6))
+    ix.plot(0, 0, '*', color='firebrick', ms=8, mec='k', mew=0.5, zorder=9)
+    ix.text(0, 1.2 * r_in / V, 'CE gas', color=C_CE, ha='center', va='bottom', fontsize=legendfontsize - 1, zorder=8)
+    ix.plot([-0.5, 0.5], [-2.0, -2.0], color='k', lw=1.5, zorder=8)                 # scale bar
+    ix.text(0, -2.15, r'$10^{15}$ cm', ha='center', va='top', fontsize=tickfontsize - 5, zorder=8)
+    ix.set_aspect('equal')
+    ix.set(xlim=(-Z, Z), ylim=(-Z, Z), xticks=[], yticks=[])
+    ix.tick_params(axis='both', which='both', length=0)
+    # zoom marker: the inset's field at the centre of the cartoon, joined to the inset's top corners
+    z = Z * V / U
+    (x0, x1), (y0, y1) = cx.get_xlim(), cx.get_ylim()
+    top, left, right = y0 + (pos[1] + pos[3]) * (y1 - y0), x0 + pos[0] * (x1 - x0), x0 + (pos[0] + pos[2]) * (x1 - x0)
+    cx.add_patch(plt.Rectangle((-z, -z), 2 * z, 2 * z, fc='none', ec='grey', lw=0.8, zorder=10))
+    for xs in ((-z, left), (z, right)):
+        cx.plot(xs, (-z, top), color='grey', lw=0.8, zorder=10)
+
+    for a in (ax, rx, cx):
+        a.tick_params(axis='both', which='both', labelsize=tickfontsize)
+    fig.savefig(HERE / 'asymmetric_fit.png', bbox_inches='tight', dpi=400)
+
+
+if __name__ == '__main__':
+    main()
