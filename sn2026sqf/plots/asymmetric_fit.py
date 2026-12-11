@@ -8,8 +8,10 @@ radial profile of the best 1D sample inside R_ev (off-plane tau x 1.2, shell fro
 within THC of the axis, and an equatorial midplane 1 + C exp(-(cos theta / sin H_MID)^2) on the wind (angle-averaged wind
 tau conserved), seen at INC from the pole; L refit (chi2_radmc on the same photometry, 5% floor). Residuals below.
 
-Right: to-scale meridional cross-section (densities qualitative) of the dust the progenitor SED constrains: wind with its
-midplane (R_in to y_shell / gap) and detached shell (to y_shell Y_shell), both absent in the polar cavities; inset: the
+Right: to-scale meridional cross-section of the dust the progenitor SED constrains: wind (R_in to y_shell / gap) shaded by
+the model's latitude factor A(b) = 1 + C_MID exp(-(sin b / sin H_MID)^2) (opacity WIND_MAX A(b) / A(0); the radial r^-2
+fall-off is not shown) and detached shell (to y_shell Y_shell, uniform in latitude, opacity SHELL_ALPHA), both absent in the
+polar cavities |b| > 90 - THC; inset: the
 inner 3e15 cm with the dust-free CE ejecta inside R_in (blue; required by the X-ray and Halpha gas, not by the SED).
 
 python asymmetric_fit.py   (synphot env; needs the cached twoshell_amC posterior and the RADMC result in 2026sqf_tmp)
@@ -19,17 +21,19 @@ import pickle
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import LinearSegmentedColormap, to_rgb
 from matplotlib.patches import Circle, Patch, Wedge
 
 from single_shell_fit import FLOOR, HERE, MSUN, ROOT, chi2_radmc, fit, load_phot, ml_sed, model_sed
 
 RUN = ROOT / '2026sqf_tmp/l2ce/runs/thc52_h20_c10_avg_tsc1.2_ys22/result.pkl'
 INC = 75.                    # viewing angle from the pole (deg) of the asymmetric model shown
-THC, H_MID = 52., 20.        # polar cavity half-opening and midplane half-thickness (deg) of RUN
+THC, H_MID, C_MID = 52., 20., 10.   # polar cavity half-opening, midplane half-thickness (deg) and contrast of RUN
 Y_SHELL, GAP, YY_SHELL = 22., 1.2101, 1.6728       # RUN radial profile in units of R_in
 C_1D, C_2D = '#FF5A5F', '#087E8B'                  # 1D amC (as two_shell_fit.py), 2D axisymmetric
 C_DUST, C_CE = 'C2', '#3a6ea5'                     # cartoon: dust (as progenitor_cartoon.py), CE gas
 N_BAND, BAND_ALPHA = 500, 0.25                     # posterior SEDs behind the 16-84th percentile band, its opacity
+WIND_MAX, SHELL_ALPHA = 0.7, 0.55                  # cartoon opacity: wind at the equator, shell
 
 
 def sed_band(n, q=(16, 84)):
@@ -60,20 +64,29 @@ def sci(x, d=1):
     return f'{x / 10**e:.{d}f}\\times10^{{{e}}}'
 
 
-def band(ax, r0, r1, b, **kw):
-    # dust at latitudes |b'| < b (deg) between radii r0 and r1, on both sides of the axis
-    for c in (0, 180):
-        ax.add_patch(Wedge((0, 0), r1, c - b, c + b, width=r1 - r0, **kw))
+def latitude_factor(b):
+    # RUN's equatorial enhancement of the wind at latitude b (deg), relative to the equator
+    f = lambda x: 1 + C_MID * np.exp(-(np.sin(np.radians(x)) / np.sin(np.radians(H_MID)))**2)
+    return f(b) / f(0.)
+
+
+def shade(ax, r0, r1, level, zorder):
+    # fill r0..r1 at latitudes |b| < 90 - THC on both sides of the axis, opacity level(b) (C_DUST, transparent at 0)
+    cmap = LinearSegmentedColormap.from_list('', [(*to_rgb(C_DUST), 0.), (*to_rgb(C_DUST), 1.)])
+    b = np.linspace(-(90 - THC), 90 - THC, 241)
+    R, B = np.meshgrid([r0, r1], np.radians(b), indexing='ij')
+    for sgn in (1, -1):
+        ax.pcolormesh(sgn * R * np.cos(B), R * np.sin(B), np.broadcast_to(level(b), R.shape), cmap=cmap, vmin=0, vmax=1,
+                      shading='gouraud', rasterized=True, zorder=zorder)
 
 
 def dust(ax, r_in, r_w, r_s0, r_s1, outer=True):
-    # wind (|b| < 90 - THC) with the midplane as nested wedges (darker towards the plane); shell if outer
-    b_open = 90 - THC
-    band(ax, r_in, r_w, b_open, fc=C_DUST, ec='none', alpha=0.25, zorder=2)
-    for h in (H_MID, 0.6 * H_MID, 0.3 * H_MID):
-        band(ax, r_in, r_w, h, fc=C_DUST, ec='none', alpha=0.2, zorder=3)
-    if outer:
-        band(ax, r_s0, r_s1, b_open, fc=C_DUST, ec='none', alpha=0.55, zorder=4)
+    # wind shaded by the latitude factor; shell (if outer) uniform in latitude
+    shade(ax, r_in, r_w, lambda b: WIND_MAX * latitude_factor(b), 3)
+    if outer:                                           # uniform: plain wedges (no mesh seams)
+        for c in (0, 180):
+            ax.add_patch(Wedge((0, 0), r_s1, c - (90 - THC), c + (90 - THC), width=r_s1 - r_s0, fc=C_DUST, ec='none',
+                               alpha=SHELL_ALPHA, zorder=4))
 
 
 def binary(ax, dx, ms):
