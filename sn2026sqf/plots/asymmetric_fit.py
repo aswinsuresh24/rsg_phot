@@ -21,7 +21,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.patches import Circle, Patch, Wedge
 
-from single_shell_fit import FLOOR, HERE, ROOT, chi2_radmc, fit, load_phot, ml_sed, model_sed
+from single_shell_fit import FLOOR, HERE, MSUN, ROOT, chi2_radmc, fit, load_phot, ml_sed, model_sed
 
 RUN = ROOT / '2026sqf_tmp/l2ce/runs/thc52_h20_c10_avg_tsc1.2_ys22/result.pkl'
 INC = 75.                    # viewing angle from the pole (deg) of the asymmetric model shown
@@ -45,6 +45,19 @@ def asym_sed(n):
     chi2, dlogl, m = r['chi2'][INC]
     lam, f = r['seds'][INC]
     return lam, f * 10**dlogl * n._rp.extinction_law(lam * 1e4, 3.1 * 0.02, 3.1), np.asarray(m), chi2, r['RIN']
+
+
+def dust_masses():
+    # dust masses (Msun) of the wind and the shell of RUN, integrated over its axisymmetric (r, theta) grid
+    r = pickle.load(open(RUN, 'rb'))
+    dV = 2 * np.pi / 3 * np.diff(r['ri']**3)[:, None] * np.diff(-np.cos(r['th']))[None, :]
+    return (r['rho_w'] * dV).sum() / MSUN, (r['rho_sh'] * dV).sum() / MSUN
+
+
+def sci(x, d=1):
+    # x as LaTeX m x 10^e
+    e = int(np.floor(np.log10(x)))
+    return f'{x / 10**e:.{d}f}\\times10^{{{e}}}'
 
 
 def band(ax, r0, r1, b, **kw):
@@ -100,8 +113,8 @@ def main():
     lam2, sed2, m2, chi2, r_in = asym_sed(n)
     print(f'1D amC wind + shell ML chi2 {chi1:.2f}; asymmetric (i {INC:g}) chi2 {chi2:.2f}, check {chi2_radmc(n.phot, m2):.2f}')
 
-    fig = plt.figure(figsize=(13, 5.4))
-    gs = fig.add_gridspec(2, 2, height_ratios=[3, 1], width_ratios=[1.25, 1], hspace=0.09, wspace=0.16)
+    fig = plt.figure(figsize=(13, 4.4))
+    gs = fig.add_gridspec(2, 2, height_ratios=[3, 1], width_ratios=[1, 1.1], hspace=0.09, wspace=0.2)
     ax, rx, cx = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[1, 0]), fig.add_subplot(gs[:, 1])
 
     # --- SED (style of two_shell_fit.plot_fit)
@@ -125,7 +138,7 @@ def main():
     rx.axhline(0, color='k', lw=0.8)
     for y in (-1, 1):
         rx.axhline(y, color='grey', ls='--', lw=0.8, alpha=0.5, zorder=0)
-    ax.set(xscale='log', yscale='log', xlim=(1.0, 30), ylim=(0.05, 200))
+    ax.set(xscale='log', yscale='log', xlim=(1.0, 30), ylim=(0.05, 1000))
     rx.set(ylim=(-3, 3))
     ax.tick_params(labelbottom=False)
     ax.set_ylabel(r'$F_\nu$ ($\mu$Jy)', fontsize=labelfontsize)
@@ -133,41 +146,51 @@ def main():
     rx.set_xlabel(r'$\lambda$ ($\mu$m)', fontsize=labelfontsize)
     fig.align_ylabels([ax, rx])
 
-    # --- cartoon (units 1e16 cm), radii to scale
-    U = 1e16
+    # --- cartoon (units 1e16 cm), radii to scale; the inner zoom sits to the right of the dust
+    U, ZLIM = 1e16, 4.23
     r_w, r_s0, r_s1 = r_in * Y_SHELL / GAP / U, r_in * Y_SHELL / U, r_in * Y_SHELL * YY_SHELL / U
+    m_w, m_s = dust_masses()
+    print(f'dust masses: wind {m_w:.2e}, shell {m_s:.2e} Msun; outer radii wind {r_w * U:.2e}, shell {r_s1 * U:.2e} cm')
     dust(cx, r_in / U, r_w, r_s0, r_s1)
     binary(cx, 0.13, 7)
     observer(cx, 3.7, legendfontsize)
     cx.text(-0.5 * (r_s0 + r_s1), 0.45, 'shell', ha='center', va='bottom', fontsize=legendfontsize, zorder=8)
     cx.text(-0.55 * r_w, 0.45, 'wind', ha='center', va='bottom', fontsize=legendfontsize, zorder=8)
-    cx.text(0, 2.9, 'polar cavity', ha='center', va='center', fontsize=legendfontsize, color='grey')
+    cx.text(1.7, ZLIM - 0.55, 'polar cavity', ha='center', va='center', fontsize=legendfontsize, color='grey')
+    # dust mass and outer radius of each component, boxed in the polar cavities with a leader to the component
+    box = dict(boxstyle='round,pad=0.3', fc='white', ec='0.45', lw=0.8)
+    for txt, xy, xyt, va in ((f'$M_d = {sci(m_s)}\\,M_\\odot$\n$R_{{\\rm out}} = {sci(r_s1 * U)}$ cm',
+                              (-0.5 * (r_s0 + r_s1) * np.cos(np.radians(28)), 0.5 * (r_s0 + r_s1) * np.sin(np.radians(28))),
+                              (-1.75, ZLIM - 0.15), 'top'),
+                             (f'$M_d = {sci(m_w)}\\,M_\\odot$\n$R_{{\\rm out}} = {sci(r_w * U)}$ cm',
+                              (-0.6 * r_w * np.cos(np.radians(22)), -0.6 * r_w * np.sin(np.radians(22))),
+                              (-1.75, -ZLIM + 0.15), 'bottom')):
+        cx.annotate(txt, xy=xy, xytext=xyt, ha='center', va=va, fontsize=legendfontsize - 2, bbox=box, zorder=12,
+                    arrowprops=dict(arrowstyle='-', color='0.45', lw=0.8, shrinkA=0, shrinkB=2))
     cx.set_aspect('equal')
-    cx.set(xlim=(-4.8, 4.8), ylim=(-4.8, 4.8))
+    cx.set(xlim=(-4.6, 7.4), ylim=(-ZLIM, ZLIM))
     cx.set_xlabel(r'$x$ ($10^{16}$ cm)', fontsize=labelfontsize)
     cx.set_ylabel(r'$z$ ($10^{16}$ cm)', fontsize=labelfontsize)
 
-    # inset (lower polar cavity): inner 3e15 cm (units 1e15 cm), CE ejecta inside R_in
+    # inset (right of the dust): inner 3e15 cm (units 1e15 cm), CE ejecta inside R_in
     V, Z = 1e15, 3.
-    pos = [0.32, 0.02, 0.36, 0.34]
-    ix = cx.inset_axes(pos)
+    bx, by, bw = 4.55, -ZLIM + 0.15, 2.7                      # inset corner and side (cartoon units)
+    ix = cx.inset_axes([bx, by, bw, bw], transform=cx.transData)
     dust(ix, r_in / V, 10, 0, 0, outer=False)
     ix.add_patch(Circle((0, 0), r_in / V, fc=C_CE, ec='none', alpha=0.25, zorder=5))
     ix.add_patch(Circle((0, 0), r_in / V, fc='none', ec=C_CE, ls='--', lw=1.2, zorder=6))
-    binary(ix, 0.35, 9)
-    ix.text(0, 1.2 * r_in / V, 'CE gas', color=C_CE, ha='center', va='bottom', fontsize=legendfontsize - 1, zorder=8)
+    binary(ix, 0.35, 8)
+    ix.text(0, 1.2 * r_in / V, 'CE gas', color=C_CE, ha='center', va='bottom', fontsize=legendfontsize - 2, zorder=8)
     ix.plot([-0.5, 0.5], [-2.0, -2.0], color='k', lw=1.5, zorder=8)                 # scale bar
-    ix.text(0, -2.15, r'$10^{15}$ cm', ha='center', va='top', fontsize=tickfontsize - 5, zorder=8)
+    ix.text(0, -2.15, r'$10^{15}$ cm', ha='center', va='top', fontsize=tickfontsize - 6, zorder=8)
     ix.set_aspect('equal')
     ix.set(xlim=(-Z, Z), ylim=(-Z, Z), xticks=[], yticks=[])
     ix.tick_params(axis='both', which='both', length=0)
-    # zoom marker: the inset's field at the centre of the cartoon, joined to the inset's top corners
+    # zoom marker: the inset's field at the centre of the cartoon, joined to the inset's left corners
     z = Z * V / U
-    (x0, x1), (y0, y1) = cx.get_xlim(), cx.get_ylim()
-    top, left, right = y0 + (pos[1] + pos[3]) * (y1 - y0), x0 + pos[0] * (x1 - x0), x0 + (pos[0] + pos[2]) * (x1 - x0)
     cx.add_patch(plt.Rectangle((-z, -z), 2 * z, 2 * z, fc='none', ec='grey', lw=0.8, zorder=10))
-    for xs in ((-z, left), (z, right)):
-        cx.plot(xs, (-z, top), color='grey', lw=0.8, zorder=10)
+    for zc, zi in ((z, by + bw), (-z, by)):
+        cx.plot((z, bx), (zc, zi), color='grey', lw=0.8, zorder=10)
 
     for a in (ax, rx, cx):
         a.tick_params(axis='both', which='both', labelsize=tickfontsize)
