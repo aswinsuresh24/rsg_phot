@@ -25,21 +25,21 @@ MIXES = {
                    temps=np.arange(2600., 4400. + 1e-6, 200.), teff=4000.),
     # O-rich AGB/RSG (Ventura+12, Dell'Agli+17): MARCS ([Fe/H] -0.5, log g 0) + 85% Sil-Ow (Ossenkopf+92) / 15% corundum
     # (Koike+95) by mass, i.e. 0.8729 / 0.1271 by volume (densities 3.3, 4.0), as composite grains at one temperature
-    # (core-mantle check: 2026sqf_tmp/sagb_coremantle.py). Teff on the MARCS nodes, which skip 2900-3200 K
+    # (core-mantle check: 2026sqf_tmp/sagb_coremantle.py). Teff on the MARCS nodes, which skip 2900-3200 K and end at 5250 K
     'silicate': dict(tag='SilOw_cor15_kmh', modeldir='data/marcs/m1.00_g0.00', logz=-0.5, mass=1.0, c_o=None,
                      comp={'Sil-Ow': 0.8729}, nk_comp={'cor-c-Koike1995.nk': 0.1271}, size_dist='kmh', size_par=KMH,
-                     temps=np.array([2600., 2800., 3400., 3600., 3800., 4000., 4250., 4500., 4750., 5000.]), teff=4500.),
-    # Pure amorphous carbon (amC-zb2.nk, Zubko+96 ACAR; no SiC) on the MARCS photospheres of 'silicate'. MARCS reaches 5000 K, where
+                     temps=np.array([2600., 2800., 3400., 3600., 3800., 4000., 4250., 4500., 4750., 5000., 5250.]), teff=4500.),
+    # Pure amorphous carbon (amC-zb2.nk, Zubko+96 ACAR; no SiC) on the MARCS photospheres of 'silicate'. MARCS reaches 5250 K, where
     # COMARCS stops at 4400 K (the 'carbon' single-shell posterior piled up there); at the ~4000-4600 K fitted here C/O only changes
     # the spectrum below ~0.5 um, which the dust reprocesses (2026sqf_tmp/carbon_co_scan.py). 20% SiC worsens the fair-table fit
     # (2026sqf_tmp/sic_test: chi2 +2 single shell, +4 wind + shell; COMARCS 4400 K a further +1.7 for the single shell), hence pure amC.
     # Axes trimmed to where every carbon single-shell fit lies (Teff 4300-4600 K, T_in 1100-1310 K, tau_V 8-11, s 0.34-0.7,
     # Y 1e3-6e3; 2026sqf_tmp/amc_single_shell_refit, the amC+SiC nests), with spacings from dusty_likelihood.default_grid_axes'
-    # interpolation tests (T_in ~100 K: <~0.03 mag; tau ~0.1 dex; Y 0.25 dex): ~3300 cells x 14 taus. Shards are keyed by axis
+    # interpolation tests (T_in ~100 K: <~0.03 mag; tau ~0.1 dex; Y 0.25 dex): 3960 cells x 14 taus. Shards are keyed by axis
     # values, so rerunning dust.py with extra values on any axis but tau only runs the new cells.
     'amC': dict(tag='amC_kmh', modeldir='data/marcs/m1.00_g0.00', logz=-0.5, mass=1.0, c_o=None,
                 comp={}, nk_comp={'amC-zb2.nk': 1.0}, size_dist='kmh', size_par=KMH,
-                temps=np.array([4000., 4250., 4500., 4750., 5000.]), teff=4500.,
+                temps=np.array([4000., 4250., 4500., 4750., 5000., 5250.]), teff=4500.,
                 shell_axes={'dust_temp': np.array([700., 800., 900., 1000., 1100., 1200., 1300., 1400., 1500., 1650.]),
                             'tau': np.round(np.geomspace(2., 40., 14), 4),
                             's': np.array([0.25, 0.4, 0.55, 0.7, 1.0, 1.3]),

@@ -62,7 +62,8 @@ def create_parser():
     g.add_argument('--nproc', type=int, default=10, help='Parallel DUSTY processes')
     g.add_argument('--retry_failed', default=False, action='store_true', help='Rerun cells whose DUSTY run failed as a whole')
     g.add_argument('--merge', type=str, nargs='+', default=None, metavar='NPZ',
-                   help='Instead of building, merge these assembled grids (differing only in their s nodes) into --out')
+                   help='Instead of building, merge these assembled grids (differing only in their --merge_axis nodes) into --out')
+    g.add_argument('--merge_axis', type=str, default='s', choices=list(SHELL_GRID_AXES), help='Axis to merge along')
     g.add_argument('--save_sed', default=False, action='store_true',
                    help='Also store the full DUSTY spectrum of every model (fnu in uJy at --dist for 1e4 Lsun, as sed and '
                         'sed_lambda), e.g. as input spectra for an outer shell; ~120 MB for the default grid')
@@ -1431,12 +1432,15 @@ def merge_grids(files, outfile, axis='s', grid_axes=None):
     one grid sorted along that axis. Everything else must match: the other axes, bands,
     distance, photosphere, dust, density law and whether SEDs were saved (the DUSTY and
     .nk paths may differ between machines). Node values on the merged axis must not
-    repeat. Writes outfile in the assemble_grid format, which DustyGrid reads as usual.
+    repeat. Writes outfile (not one of files, which are read while it is written) in the
+    assemble_grid format, which DustyGrid reads as usual.
     grid_axes is the grids' axis order (default DustyGrid.AXES).
     '''
     grid_axes = tuple(grid_axes or DustyGrid.AXES)
     if axis not in grid_axes:
         raise ValueError(f'axis must be one of {grid_axes}')
+    if Path(outfile).resolve() in [Path(f).resolve() for f in files]:
+        raise ValueError(f'{outfile} is one of the merged grids; write the merged grid to a new file')
     k = grid_axes.index(axis)
     grids = [np.load(f) for f in files]
     metas = [json.loads(str(g['meta'])) for g in grids]
@@ -1749,7 +1753,7 @@ if __name__ == '__main__':
 
         dustgen.gen_grid(redo_dusty=False, redo_input=False, tb_overwrite=True)
     elif args.merge:
-        merge_grids(args.merge, args.out, axis='s')
+        merge_grids(args.merge, args.out, axis=args.merge_axis)
     else:
         a3 = 'a0' if MIXES[args.mix]['size_dist'] == 'kmh' else 'amax'
         size = None if args.size is None else dict(zip(('q', 'amin', a3), args.size))
