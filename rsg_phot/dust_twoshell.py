@@ -355,9 +355,6 @@ def load_grid(gridfile, **kwargs):
     density = json.loads(str(np.load(gridfile)['meta']))['meta'].get('density')
     if density == 'windshell':
         return TwoShellGrid(gridfile, **kwargs)
-    if str(density).startswith('flexmdot'):
-        from rsg_phot.dust_flexmdot import FLEX_GRIDS
-        return FLEX_GRIDS[density](gridfile, **kwargs)
     return DustyGrid(gridfile, **kwargs)
 
 def validate_grid(builder, grid, bandpasses, points, nproc=1):

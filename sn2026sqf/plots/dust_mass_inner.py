@@ -30,7 +30,7 @@ from two_shell_fit import GEO, kappa_v
 from rsg_phot.dust_twoshell import windshell_density_profile
 
 T_C = 100.                   # K: lower dust temperature of the constrained mass
-ROW_H = 0.9                  # ridgeline: KDE peak height in units of the row spacing
+ROW_MIN = 2.2                # ridgeline: smallest row height (probability per dex), room for the row's two text lines
 N_T = 300                    # posterior draws per fit (plus the maximum likelihood)
 RADIAL_CACHE = 'tcut_radial.pkl'
 # grid: (structure-figure radial cache reused for its tasks, radial-run function name)
@@ -137,7 +137,8 @@ def main():
         lo, med, hi = np.percentile(m[1:], [16, 50, 84])
         print(f'{label}: M_d(T_d > {T_C:g} K) = {med:.3g} ({lo:.3g}-{hi:.3g}) Msun; maximum likelihood {m[0]:.3g}')
 
-    # ridgeline: one row per fit, the KDE of log M_d (peak scaled to ROW_H), median tick and 16-84th percentile bar
+    # ridgeline: one row per fit, the KDE of log10 M_d (probability per dex, one scale for all rows; the y axis restarts
+    # from 0 on each row's baseline), median tick and 16-84th percentile bar
     # on the row baseline, the fit's label and its median and interval on the left, where the rows are empty
     from scipy.stats import gaussian_kde
     tickfontsize = 14
@@ -145,31 +146,34 @@ def main():
     textfontsize = 12
     every = np.concatenate(list(logm.values()))
     x = np.linspace(every.min() - 0.2, every.max() + 0.2, 600)
-    fig, ax = plt.subplots(figsize=(7, 4.5))
+    kde = {grid: gaussian_kde(v)(x) for grid, v in logm.items()}
+    height = [max(1.1 * kde[grid].max(), ROW_MIN) for grid in FITS]
+    base = np.cumsum([0] + height[:0:-1])[::-1]              # row baselines, first fit on top
+    fig, ax = plt.subplots(figsize=(7, 5))
     for i, (grid, (label, c, ls, nk)) in enumerate(FITS.items()):
-        y0 = len(FITS) - 1 - i                               # first fit on top
-        k = gaussian_kde(logm[grid])(x)
-        k = ROW_H * k / k.max()
+        y0, k = base[i], kde[grid]
         ax.fill_between(x, y0, y0 + k, color=c, alpha=0.3, lw=0, zorder=2 * i)
         ax.plot(x, y0 + k, color=c, ls=ls, lw=1.5, zorder=2 * i + 1)
         ax.axhline(y0, color='grey', lw=0.6, zorder=0)
         lo, med, hi = np.percentile(logm[grid], [16, 50, 84])
-        ax.plot([lo, hi], [y0 + 0.05] * 2, color=c, lw=3, solid_capstyle='butt', zorder=2 * i + 1)
+        ax.plot([lo, hi], [y0 + 0.13] * 2, color=c, lw=3, solid_capstyle='butt', zorder=2 * i + 1)
         ax.plot([med] * 2, [y0, y0 + np.interp(med, x, k)], color=c, lw=1.5, zorder=2 * i + 1)
-        ax.text(x[0] + 0.03, y0 + 0.62, label, color=c, fontsize=textfontsize, va='center', ha='left')
+        ax.text(x[0] + 0.06, y0 + 1.6, label, color=c, fontsize=textfontsize, va='center', ha='left')
         e = np.floor(med)
-        ax.text(x[0] + 0.03, y0 + 0.32, rf'${10**(med - e):.1f}^{{+{10**(hi - e) - 10**(med - e):.1f}}}'
+        ax.text(x[0] + 0.06, y0 + 0.8, rf'${10**(med - e):.1f}^{{+{10**(hi - e) - 10**(med - e):.1f}}}'
                 rf'_{{-{10**(med - e) - 10**(lo - e):.1f}}}\times10^{{{e:.0f}}}\,M_\odot$', color=c, fontsize=textfontsize,
                 va='center', ha='left')
     ax.set_xlim(x[0], x[-1])
-    ax.set_ylim(-0.1, len(FITS) - 1 + ROW_H + 0.1)
-    ax.set_yticks([])
-    ax.tick_params(axis='y', which='both', left=False, right=False)
+    ax.set_ylim(-0.3, base[0] + height[0])
+    ticks = [(y0, t) for y0, h in zip(base, height) for t in range(int(h - 0.5) + 1)]      # clear of the next row's 0
+    ax.set_yticks([y0 + t for y0, t in ticks], [f'{t}' for _, t in ticks])
+    ax.set_yticks([y0 + t + 0.5 for y0, t in ticks], minor=True)
+    ax.set_ylabel('Probability density', fontsize=labelfontsize)
     ax.set_xlabel(rf'$M_d$ ($T_d > {T_C:g}$ K) ($M_\odot$)', fontsize=labelfontsize)
     ax.xaxis.set_major_locator(MultipleLocator(1))         # the x data are log10 M_d: decades, labelled 10^x
     ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f'$10^{{{x:.0f}}}$'))
     ax.xaxis.set_minor_locator(FixedLocator(np.log10(np.outer(10.**np.arange(-8, 5), np.arange(2, 10)).ravel())))
-    ax.tick_params(axis='x', which='both', labelsize=tickfontsize)
+    ax.tick_params(axis='both', which='both', labelsize=tickfontsize)
     fig.savefig(HERE / 'dust_mass_inner.png', bbox_inches='tight', dpi=400)
 
 

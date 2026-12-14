@@ -5,8 +5,8 @@ rsg_phot.mcmc_nest.nest. Photometry corrected for MW extinction by obs.py; host 
 D = 17.8 +- 0.6 Mpc, 5% model error, log prior on T_in, nlive 500, seed 1.
 
 Posteriors are cached in sn2026sqf/data (<index>_<tag>_nest.pkl, the index names the distance and host E(B-V)) and
-reused unless --rerun. The plot shows each grid's maximum-likelihood SED (full DUSTY SED, interpolated on the grid like
-the band fluxes and scaled from the grid distance to D) and residuals.
+reused unless --rerun. The SED fits are plotted by two_shell_fit.py (left panel of shell_fits.png) with model_sed: the
+full DUSTY SED, interpolated on the grid like the band fluxes and scaled from the grid distance to D.
 
 Structure figure (single_shell_structure.png), carbon and silicate (colours as in the fit plot), at the maximum
 likelihood (thick) and N_DRAW posterior draws (thin): dust temperature from DUSTY radial profiles (one DUSTY run per sample, cached in sn2026sqf/data) and dust
@@ -15,7 +15,7 @@ with the density of steady winds of constant dust mass-loss rate at V_WIND (grey
 the KMH mix (silicate or amC) at 0.55 um per gram of dust. kappa_V and the mass-loss lines (mdot_lines) are shared with
 two_shell_fit.py.
 
-python single_shell_fit.py [--rerun]   (synphot env)  -> printed fits, plots/single_shell_fit.png, single_shell_structure.png
+python single_shell_fit.py [--rerun]   (synphot env)  -> printed fits, plots/single_shell_structure.png
 '''
 import os
 import pickle
@@ -244,10 +244,8 @@ def plot_structure(profs, fname, labelfontsize=15, tickfontsize=14, legendfontsi
 def main():
     rerun = '--rerun' in sys.argv
     phot = load_phot(instruments=['NIRCam', 'MIRI'], name=f'')
-    det, ul = ~phot['uplim'], phot['uplim']
-    sig = np.hypot(phot['fluxerr'], FLOOR * phot['flux'])
 
-    fits, ns = {}, {}
+    ns = {}
     for name, (grid, label, c) in GRIDS.items():
         n = ns[name] = fit(grid, phot, rerun)
         p, m, lam, sed = ml_sed(n)
@@ -256,34 +254,10 @@ def main():
         print('    ML: ' + ', '.join(f'{k} {v:.4g}' for k, v in p.items()))
         print('    16/50/84: ' + '; '.join(f'{k} ' + '/'.join(f'{q:.4g}' for q in np.percentile(smp[:, i], [16, 50, 84]))
                                           for i, k in enumerate(n.model_fit_params)))
-        fits[name] = (p, m, lam, sed, chi2_radmc(n.phot, m))
 
-    # --- plot: SED + ML fits (top), residuals in sigma (bottom)
     legendfontsize = 12
     tickfontsize = 14
     labelfontsize = 15
-    fig, (ax, rx) = plt.subplots(2, 1, sharex=True, height_ratios=[3, 1], figsize=(6, 5))
-    ax.errorbar(phot['wave'][det], phot['flux'][det], yerr=[phot['err_lo'][det], phot['err_hi'][det]],
-                fmt='o', mfc='royalblue', mec='black', ms=6, zorder=5, label='NIRCam + MIRI photometry')
-    ax.errorbar(phot['wave'][ul], phot['flux'][ul], yerr=0.3 * phot['flux'][ul], uplims=True,
-                fmt='_', color='royalblue', ms=8, zorder=5, alpha=0.8)
-    for name, (grid, label, c) in GRIDS.items():
-        p, m, lam, sed, chi2 = fits[name]
-        lb_ = (f'{label}, $\\chi^2$ = {chi2:.1f}')
-        ax.plot(lam, sed, color=c, label=lb_, lw=1.5)
-        rx.plot(phot['wave'][det], ((phot['flux'] - m) / sig)[det], 'o-', color=c, ms=4)
-    rx.axhline(0, color='k', lw=0.8)
-    ax.set(xscale='log', yscale='log', xlim=(1.0, 30), ylim=(0.05, 200))
-    ax.set_ylabel(r'$F_\nu$ ($\mu$Jy)', fontsize=labelfontsize)
-    rx.set(xscale='log', xlim=(1.0, 30), ylim=(-3, 3))
-    rx.set_xlabel(r'$\lambda$ ($\mu$m)', fontsize=labelfontsize)
-    rx.set_ylabel(r'$\Delta / \sigma$', fontsize=labelfontsize)
-    plt.subplots_adjust(hspace=0.09)
-    fig.align_ylabels([ax, rx])
-    ax.legend(fontsize=legendfontsize, loc='upper left', labelspacing=0.3, framealpha=0.9)
-    for a in (ax, rx):
-        a.tick_params(axis='both', which='both', labelsize=tickfontsize)
-    fig.savefig(HERE / 'single_shell_fit.png', bbox_inches='tight', dpi=400)
 
     # --- structure of both single shells: maximum likelihood + N_DRAW posterior draws, colours as in the fit plot
     profs = {}

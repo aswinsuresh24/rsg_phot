@@ -114,12 +114,20 @@ for n, c in zip(NBB, ['#233D4D', '#FE7F2D', '#619B8A']):
             ax.plot(lam, extinction(lam) * bb(lam, T, R), color=c, ls=':', lw=1)
     rx.plot(phot['wave'][det], ((phot['flux'] - model(phot['wave'], fits[n])) / sig)[det], 'o-', color=c, ms=4)
 rx.axhline(0, color='k', lw=0.8)
+for y, ls in ((-3, '-.'), (-1, '--'), (1, '--'), (3, '-.')):     # guides at 1 (dashed) and 3 sigma (dash-dot)
+    rx.axhline(y, color='grey', ls=ls, lw=0.8, alpha=0.5, zorder=0)
 ax.set(xscale='log', yscale='log', xlim=(0.2, 30), ylim=(0.05, 200))
 ax.set_ylabel(r'$F_\nu$ ($\mu$Jy)', fontsize=labelfontsize)
 rx.set(xscale='log', xlim=(0.2, 30), ylim=(-5, 6))
 rx.set_xlabel(r'$\lambda$ ($\mu$m)', fontsize=labelfontsize)
 rx.set_ylabel(r'$\Delta / \sigma$', fontsize=labelfontsize)
 plt.subplots_adjust(hspace=0.09)
+# guide labels at the left end, just above the +1 and +3 sigma lines; font size = the 1-to-3 sigma spacing in points
+y0, y1 = rx.get_ylim()
+fs = 2 * rx.get_position().height * fig.get_figheight() * 72 / (y1 - y0)
+for y, dy in ((1, -0.15), (3, 0.1)):                     # 1 sigma label tucked down, clear of the 3 sigma line
+    rx.text(0.015, y + dy, rf'${y}\sigma$', transform=rx.get_yaxis_transform(), ha='left', va='bottom', color='grey',
+            fontsize=fs)
 fig.align_ylabels([ax, rx])
 ax.legend(fontsize=legendfontsize, loc='upper left', labelspacing=0.3, framealpha=0.9)
 for a in (ax, rx):

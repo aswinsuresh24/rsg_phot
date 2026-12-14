@@ -3,9 +3,10 @@ DUSTY wind + detached shell fits to the SN 2026sqf progenitor SED with the silic
 amC (pure amC, MARCS; grid twoshell_amC) grids (dust_twoshell.py: r^-2 wind of optical-depth fraction f_wind out to
 y_shell / gap, then a shell from y_shell to y_shell Y_shell, in units of R_in; silicate T_in fixed at 790 K).
 
-Fit settings, caching and plotting as single_shell_fit.py (fit and the SED functions are imported from it). The plot
-(two_shell_fit.png) shows each fit's maximum-likelihood SED and the 16-84th percentile band of N_BAND posterior SEDs at
-each wavelength, with residuals of the maximum likelihood.
+Fit settings, caching and plotting as single_shell_fit.py (fit and the SED functions are imported from it). The fit figure
+(shell_fits.png) has the single-shell fits of single_shell_fit.py (left, cached posteriors) and the wind + shell fits
+(right): each fit's maximum-likelihood SED and the 16-84th percentile band of N_BAND posterior SEDs at each wavelength,
+with residuals of the maximum likelihood.
 
 Structure figure (two_shell_structure.png): dust density of the silicate (left) and amC (right) fits, N_STRUCT
 equal-weight posterior draws shaded by their chi^2 (darker = lower; one chi^2 scale for both panels) and the maximum
@@ -16,7 +17,7 @@ rho_d = tau_V eta(y) / (kappa_V R_in), eta the tabulated wind + gap + shell prof
 as sqrt(L) (as dust_mass.py). kappa_V: single_shell_fit.kappa_v, the Mie extinction of the fit's KMH mix (silicate or
 pure amC) at 0.55 um per gram of dust.
 
-python two_shell_fit.py [--rerun]   (synphot env)  -> printed fits, plots/two_shell_fit.png, plots/two_shell_structure.png
+python two_shell_fit.py [--rerun]   (synphot env)  -> printed fits, plots/shell_fits.png, plots/two_shell_structure.png
 '''
 import sys
 
@@ -26,6 +27,7 @@ from matplotlib import patheffects
 from matplotlib.colors import LinearSegmentedColormap, Normalize, to_rgb
 from matplotlib.patches import Patch
 
+from single_shell_fit import GRIDS as SINGLE
 from single_shell_fit import (FLOOR, HERE, MSUN, NK_CARBON, V_WIND, YR, chi2_radmc, fit, kappa_v, load_phot, mdot_lines,
                               ml_sed, model_sed)
 from rsg_phot.dust_twoshell import windshell_density_profile
@@ -47,6 +49,12 @@ def sed_band(n, q=(16, 84)):
     smp = n.results.samples_equal(rstate=np.random.default_rng(0))
     idx = np.random.default_rng(1).choice(len(smp), N_BAND, replace=False)
     return np.percentile([model_sed(n, th)[3] for th in smp[idx]], q, axis=0)
+
+
+def fit_summary(n, label, c):
+    # what plot_fit draws for the fit n: label, colour, ML band fluxes, lam, ML SED, 16-84th percentile band, ML chi^2
+    _, m, lam, sed = ml_sed(n)
+    return label, c, m, lam, sed, sed_band(n), chi2_radmc(n.phot, m)
 
 
 def density_draws(n, kappa):
@@ -77,37 +85,53 @@ def dark(c, f=0.35):
     return tuple((1 - f) * np.array(to_rgb(c)))
 
 
-def plot_fit(phot, fits, fname, labelfontsize=15, tickfontsize=14, legendfontsize=12):
-    # SED with each fit's maximum likelihood and 16-84th percentile band (top), residuals in sigma (bottom);
-    # fits {name: (ML band fluxes, lam, ML SED, band (2, nlam), chi2)}
+def plot_fit(phot, panels, fname, labelfontsize=15, tickfontsize=14, legendfontsize=12):
+    # one column per geometry, panels {title: [fit_summary, ...]}: SED with each fit's maximum likelihood and 16-84th
+    # percentile band (top), residuals of the maximum likelihood in sigma (bottom); y axes shared along each row
     det, ul = ~phot['uplim'], phot['uplim']
     sig = np.hypot(phot['fluxerr'], FLOOR * phot['flux'])
-    fig, (ax, rx) = plt.subplots(2, 1, sharex=True, height_ratios=[3, 1], figsize=(6, 5))
-    ax.errorbar(phot['wave'][det], phot['flux'][det], yerr=[phot['err_lo'][det], phot['err_hi'][det]],
-                fmt='o', mfc='royalblue', mec='black', ms=6, zorder=5)
-    ax.errorbar(phot['wave'][ul], phot['flux'][ul], yerr=0.3 * phot['flux'][ul], uplims=True,
-                fmt='_', color='royalblue', ms=8, zorder=5, alpha=0.8)
-    # legend: each fit as its band with the maximum-likelihood line drawn over it
-    hs = [plt.Line2D([], [], ls='none', marker='o', mfc='royalblue', mec='black', ms=6)]
-    lbs = ['NIRCam + MIRI photometry']
-    for name, (grid, label, c, nk, leg) in GRIDS.items():
-        m, lam, sed, band, chi2 = fits[name]
-        ax.fill_between(lam, *band, color=c, alpha=BAND_ALPHA, lw=0, zorder=1)
-        ax.plot(lam, sed, color=c, lw=1.8, zorder=3)
-        rx.plot(phot['wave'][det], ((phot['flux'] - m) / sig)[det], 'o-', color=c, ms=4)
-        hs.append((Patch(color=c, alpha=BAND_ALPHA, lw=0), plt.Line2D([], [], color=c, lw=1.8)))
-        lbs.append(f'{label}, $\\chi^2$ = {chi2:.1f}')
-    rx.axhline(0, color='k', lw=0.8)
-    ax.set(xscale='log', yscale='log', xlim=(1.0, 30), ylim=(0.05, 200))
-    ax.set_ylabel(r'$F_\nu$ ($\mu$Jy)', fontsize=labelfontsize)
-    rx.set(xscale='log', xlim=(1.0, 30), ylim=(-3, 3))
-    rx.set_xlabel(r'$\lambda$ ($\mu$m)', fontsize=labelfontsize)
-    rx.set_ylabel(r'$\Delta / \sigma$', fontsize=labelfontsize)
-    plt.subplots_adjust(hspace=0.09)
-    fig.align_ylabels([ax, rx])
-    ax.legend(hs, lbs, fontsize=legendfontsize, loc='upper left', labelspacing=0.3, framealpha=0.9)
-    for a in (ax, rx):
+    fig, axes = plt.subplots(2, len(panels), sharex=True, sharey='row', figsize=(12, 5), squeeze=False,
+                             gridspec_kw={'height_ratios': [3, 1], 'wspace': 0.02, 'hspace': 0.09})
+    for i, ((title, fits), ax, rx) in enumerate(zip(panels.items(), *axes)):
+        ax.errorbar(phot['wave'][det], phot['flux'][det], yerr=[phot['err_lo'][det], phot['err_hi'][det]],
+                    fmt='o', mfc='royalblue', mec='black', ms=6, zorder=5)
+        ax.errorbar(phot['wave'][ul], phot['flux'][ul], yerr=0.3 * phot['flux'][ul], uplims=True,
+                    fmt='_', color='royalblue', ms=8, zorder=5, alpha=0.8)
+        # legend: each fit as its band with the maximum-likelihood line drawn over it; the photometry in the first panel
+        hs, lbs = [], []
+        if i == 0:
+            hs.append(plt.Line2D([], [], ls='none', marker='o', mfc='royalblue', mec='black', ms=6))
+            lbs.append('NIRCam + MIRI photometry')
+        for label, c, m, lam, sed, band, chi2 in fits:
+            ax.fill_between(lam, *band, color=c, alpha=BAND_ALPHA, lw=0, zorder=1)
+            ax.plot(lam, sed, color=c, lw=1.8, zorder=3)
+            rx.plot(phot['wave'][det], ((phot['flux'] - m) / sig)[det], 'o-', color=c, ms=4)
+            hs.append((Patch(color=c, alpha=BAND_ALPHA, lw=0), plt.Line2D([], [], color=c, lw=1.8)))
+            lbs.append(f'{label}, $\\chi^2$ = {chi2:.1f}')
+        ax.legend(hs, lbs, fontsize=legendfontsize, loc='upper left', labelspacing=0.3, framealpha=0.9)
+        ax.text(0.97, 0.05, title, transform=ax.transAxes, ha='right', va='bottom', fontsize=labelfontsize)
+        rx.axhline(0, color='k', lw=0.8)
+        for y in (-1, 1):                                   # guides at 1 sigma
+            rx.axhline(y, color='grey', ls='--', lw=0.8, alpha=0.5, zorder=0)
+    axes[0, 0].set(xscale='log', yscale='log', xlim=(1.0, 30), ylim=(0.05, 200))
+    axes[1, 0].set(ylim=(-3, 3))
+    # 1 sigma label at the left end of the first residual panel, just above the line; font size = the spacing
+    # between the 0 and 1 sigma lines in points (~ the 1-to-3 sigma spacing of bb_fit.png, so the labels match)
+    y0, y1 = axes[1, 0].get_ylim()
+    fs = axes[1, 0].get_position().height * fig.get_figheight() * 72 / (y1 - y0)
+    axes[1, 0].text(0.015, 1.1, r'$1\sigma$', transform=axes[1, 0].get_yaxis_transform(), ha='left', va='bottom',
+                    color='grey', fontsize=fs)
+    axes[0, 0].set_ylabel(r'$F_\nu$ ($\mu$Jy)', fontsize=labelfontsize)
+    axes[1, 0].set_ylabel(r'$\Delta / \sigma$', fontsize=labelfontsize)
+    fig.align_ylabels(axes[:, 0])
+    for a in axes.flat:
         a.tick_params(axis='both', which='both', labelsize=tickfontsize)
+    # one x label centred below the panels, just outside the drawn tick labels
+    fig.canvas.draw()
+    ybot = min(a.xaxis.get_tightbbox(fig.canvas.get_renderer()).y0 for a in axes[1]) - 4 * fig.dpi / 72
+    fig.text((axes[1, 0].get_position().x0 + axes[1, -1].get_position().x1) / 2,
+             fig.transFigure.inverted().transform((0, ybot))[1], r'$\lambda$ ($\mu$m)', ha='center', va='top',
+             fontsize=labelfontsize)
     fig.savefig(fname, bbox_inches='tight', dpi=400)
 
 
@@ -163,7 +187,7 @@ def main():
     rerun = '--rerun' in sys.argv
     phot = load_phot(instruments=['NIRCam', 'MIRI'], name=f'')
 
-    fits, res = {}, {}
+    fits, res = [], {}
     for name, (grid, label, c, nk, leg) in GRIDS.items():
         n = fit(grid, phot, rerun)
         p, m, lam, sed = ml_sed(n)
@@ -172,7 +196,7 @@ def main():
         print('    ML: ' + ', '.join(f'{k} {v:.4g}' for k, v in p.items()))
         print('    16/50/84: ' + '; '.join(f'{k} ' + '/'.join(f'{q:.4g}' for q in np.percentile(smp[:, i], [16, 50, 84]))
                                           for i, k in enumerate(n.model_fit_params)))
-        fits[name] = (m, lam, sed, sed_band(n), chi2_radmc(n.phot, m))
+        fits.append(fit_summary(n, label, c))
         res[name] = density_draws(n, kappa_v(nk=nk))
         chi2 = res[name][1]
         print(f'    structure draws chi2 min/16/50/84/max '
@@ -181,7 +205,9 @@ def main():
     legendfontsize = 12
     tickfontsize = 14
     labelfontsize = 15
-    plot_fit(phot, fits, HERE / 'two_shell_fit.png', labelfontsize, tickfontsize, legendfontsize)
+    single = [fit_summary(fit(SINGLE[k][0], phot), *SINGLE[k][1:]) for k in GRIDS]     # cached single-shell posteriors
+    plot_fit(phot, {'Single shell': single, 'Wind + shell': fits}, HERE / 'shell_fits.png', labelfontsize, tickfontsize,
+             legendfontsize)
     plot_structure(res, HERE / 'two_shell_structure.png', labelfontsize, tickfontsize, legendfontsize)
 
 
